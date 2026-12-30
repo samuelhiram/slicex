@@ -12,6 +12,7 @@
     "build": "turbo build",
     "build:web": "pnpm --filter apps-web build",
     "deploy:web": "wrangler deploy",
+    "deploy:check": "wrangler deploy --dry-run",
     "preview:web": "pnpm --filter apps-web preview",
     "cf-typegen": "wrangler types ./apps/web/worker-configuration.d.ts",
     "lint": "eslint . --ext .ts,.tsx --fix",

@@ -70,7 +70,8 @@ pnpm dev:web              # apps/web (Vite + Worker CF local) → http://localho
 
 pnpm -w run build:web     # build SPA + Worker (vite build)
 pnpm -w run preview:web   # preview local del build con runtime CF
-pnpm -w run deploy:web    # wrangler deploy (usa el wrangler.jsonc de la raíz)
+pnpm -w run deploy:web    # wrangler deploy (usa el wrangler.jsonc de la raíz; genera Prisma y compila solo)
+pnpm -w run deploy:check  # lo mismo sin publicar (--dry-run)
 
 pnpm -w run check:arch    # check-imports + check-js-siblings + check-perf-patterns
 pnpm -w run typecheck     # tsc raíz + tsc client + tsc worker
@@ -93,7 +94,7 @@ pnpm -w exec wrangler deploy
 ## Deploy de un dedo
 
 1. Connect repo en Cloudflare Workers Builds (dashboard → Workers → connect Git).
-2. Build command: `pnpm -w run build:web`. Output: `apps/web/dist/`.
+2. Build command: vacío. Deploy command: `pnpm -w run deploy:web` (el `build.command` de `wrangler.jsonc` ya genera Prisma y compila; ponerlo también aquí compila dos veces). Directorio raíz: `/`, no `apps/web`.
 3. Cada push a `master` (o branch que conectes) hace build + deploy automático. PRs reciben preview URLs.
 4. Bindings/secrets vivos en wrangler.jsonc o dashboard (Hyperdrive id, SENTRY_DSN, etc).
 

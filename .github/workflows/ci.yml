@@ -38,6 +38,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # A clean install has no generated client: without it the typecheck fails
+      # ("@prisma/client has no exported member PrismaClient").
+      - name: Generate Prisma client
+        run: pnpm -w run db:generate
+
       - name: Architecture checks
         run: pnpm -w run check:arch
 

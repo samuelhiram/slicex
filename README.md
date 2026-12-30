@@ -38,7 +38,8 @@ pnpm -w --filter @slicex/db prisma generate
 | `pnpm dev:web` | Dev server (Vite + Worker CF) en el puerto 4321 |
 | `pnpm -w run build:web` | Build SPA + Worker → `apps/web/dist/` |
 | `pnpm -w run preview:web` | Preview local del build |
-| `pnpm -w run deploy:web` | `wrangler deploy` (config en la raíz) |
+| `pnpm -w run deploy:web` | `wrangler deploy` (config en la raíz; compila solo, requiere `wrangler login`) |
+| `pnpm -w run deploy:check` | Ensayo del deploy: compila y empaqueta sin publicar |
 | `pnpm -w run typecheck` | tsc raíz + cliente + worker |
 | `pnpm -w run test:unit` | Vitest (`-- --run` para no entrar en watch) |
 | `pnpm -w run test:e2e` | Playwright |
