@@ -28,8 +28,10 @@
 import {
   applyMovementEffect,
   createDefaultFinancialItem,
-  explainValley,
   isEmptyMovementEffect,
+  isHappened,
+  happenedMovements,
+  rebookHappened,
   withCardDebtDelta,
   type MovementEffect,
   findLiquidityWarnings,
@@ -38,8 +40,6 @@ import {
   snapshotAt,
   solveDebtPayment,
   statementDueDate,
-  suggestValleyFixes,
-  type ValleyFix,
   type FinancialDocument,
   type FinancialItem,
   type FinancialItemKind,
@@ -86,7 +86,6 @@ import type {
   FinancialPreview,
   FinancialSession,
   PreviewEffect,
-  ValleyInsight,
 } from "./bridge-api";
 import {
   formatDateLong,
@@ -487,11 +486,6 @@ export class FinancialBridge implements FinancialBridgeApi {
     t0: number;
     beats: number[];
   } | null = null;
-  private highlight: ReadonlySet<string> = new Set();
-  private valleyCache: { revision: number; byKey: Map<string, ValleyInsight> } = {
-    revision: -1,
-    byKey: new Map(),
-  };
 
   constructor(core: PlaylistCore, doc: FinancialDocument) {
     this.core = core;
@@ -903,52 +897,6 @@ export class FinancialBridge implements FinancialBridgeApi {
     return levelText(this.itemIndex.get(level.itemId) ?? current, value, this.doc, level.value);
   }
 
-  // --- wave 2: valleys that explain and fix themselves
-
-  valleyAt(day: number): ValleyInsight | null {
-    if (this.warnings.length === 0) return null;
-    const date = dateOf(this.doc, Math.max(0, Math.floor(day)));
-    const reserve = this.doc.minimumCashReserve;
-    if (snapshotAt(this.projection, date).cash >= reserve) return null;
-    // The episode the day belongs to: the latest one that started by then.
-    let warning: LiquidityWarning | null = null;
-    for (const candidate of this.warnings) {
-      if (candidate.startDate <= date) warning = candidate;
-    }
-    if (!warning) return null;
-    if (this.valleyCache.revision !== this.revision) {
-      this.valleyCache = { revision: this.revision, byKey: new Map() };
-    }
-    const key = `${warning.startDate}:${warning.eventId}`;
-    let insight = this.valleyCache.byKey.get(key);
-    if (!insight) {
-      insight = {
-        warning,
-        explanation: explainValley(this.doc, this.projection, warning),
-        fixes: suggestValleyFixes(this.doc, warning, { limit: 3 }),
-      };
-      this.valleyCache.byKey.set(key, insight);
-    }
-    return insight;
-  }
-
-  applyValleyFix(fix: ValleyFix): boolean {
-    return this.replaceItem(fix.patch);
-  }
-
-  setHighlight(itemIds: readonly string[] | null): void {
-    const next = new Set(itemIds ?? []);
-    if (next.size === this.highlight.size && [...next].every((id) => this.highlight.has(id))) {
-      return;
-    }
-    this.highlight = next;
-    this.notifyVisual();
-  }
-
-  isHighlighted(clipId: string): boolean {
-    return this.highlight.has(clipId);
-  }
-
   // Render-loop provider (time tooltip): O(1) while the day and the
   // projection are the same; the per-date index is built once per projection.
   private dayDetailCache: { projection: unknown; day: number; text: string | null } | null = null;
@@ -972,6 +920,16 @@ export class FinancialBridge implements FinancialBridgeApi {
         const entry = totals.get(point.itemId);
         if (entry) entry.delta += point.cashDelta;
         else totals.set(point.itemId, { name: point.name, delta: point.cashDelta });
+      }
+      // Today also says what was registered (already in today's cash).
+      if (date === this.doc.startDate) {
+        for (const movement of happenedMovements(this.doc)) {
+          if (movement.date !== date || movement.cardId !== undefined) continue;
+          totals.set(movement.id, {
+            name: movement.concept,
+            delta: movement.kind === "income" ? movement.amount : -movement.amount,
+          });
+        }
       }
       const moves = [...totals.values()]
         .filter((entry) => Math.round(entry.delta) !== 0)
@@ -1113,6 +1071,9 @@ export class FinancialBridge implements FinancialBridgeApi {
       }
     }
     if (item.enabled === false) lines.push("Excluido de tus cifras");
+    else if (isHappened(item)) {
+      lines.push(item.kind === "card-purchase" ? "Ya pasó: está en la deuda de tu tarjeta" : "Ya pasó: está en tu liquidez de hoy");
+    }
     // Next movement of this item from the playhead day on.
     const from = dateOf(this.doc, this.playheadDay());
     for (const point of this.projection.points) {
@@ -1866,7 +1827,6 @@ export class FinancialBridge implements FinancialBridgeApi {
     this.level = null;
     this.preview = null;
     this.previewCache = null;
-    this.highlight = new Set();
     this.gestureNote = null;
     this.transition = null;
     this.overviewCache = null;
@@ -1874,7 +1834,7 @@ export class FinancialBridge implements FinancialBridgeApi {
   }
 
   // Listeners without a revision bump: React (keyed on the revision) does
-  // nothing, the renderer repaints (preview / highlight / animation).
+  // nothing, the renderer repaints (preview / animation).
   private notifyVisual(): void {
     for (const listener of Array.from(this.listeners)) listener();
   }
@@ -1899,7 +1859,7 @@ export class FinancialBridge implements FinancialBridgeApi {
               ...this.doc.items,
               canonicalItem({ ...preview.item, id: "preview-draft" } as FinancialItem),
             ];
-      doc = { ...this.doc, items };
+      doc = rebookHappened(this.doc.items, { ...this.doc, items });
     }
     const projection = projectFinancialDocument(doc);
     const warnings = findLiquidityWarnings(projection, doc.minimumCashReserve);
@@ -2011,6 +1971,9 @@ export class FinancialBridge implements FinancialBridgeApi {
     if (!generic && (clip.timeLocked === true) !== datesLockedByDefault(item)) {
       item.lockDates = clip.timeLocked === true;
     }
+
+    // A copy placed on a day that has not come is a plan, not a record.
+    if (item.recordedOn !== undefined && !isHappened(item)) delete item.recordedOn;
 
     const result = canonicalItem(item);
     if (clip.label !== result.name || clip.color !== itemColor(result)) {
@@ -2266,6 +2229,11 @@ export class FinancialBridge implements FinancialBridgeApi {
   }
 
   private recompute(): void {
+    // What already happened (registered items) is in today's figures: they
+    // follow every change of those items, whoever made it — a form, a drag,
+    // a delete, a mute. A restored snapshot carries its own figures (its
+    // items ARE `snap.items`: nothing to book).
+    this.doc = rebookHappened(this.snap.items, this.doc);
     const doc = this.doc;
     if (
       this.snap.items !== doc.items ||

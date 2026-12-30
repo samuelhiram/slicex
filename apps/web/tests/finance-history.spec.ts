@@ -8,14 +8,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { addDays, historyStart, openingCashAt, rollForward, type FinancialDocument } from "@slicex/core";
+import { addDays, historyStart, openingCashAt, rollForward, type FinancialDocument, type FinancialProjectionPoint } from "@slicex/core";
 import { createPlaylistCore, stepSeriesValueAt } from "@slicex/canvas";
 import { FinancialBridge } from "../src/finance/financial-bridge";
 import { createFinancialPlaylistState, FINANCE_PLAYLIST_METRICS } from "../src/finance/mapping";
 import { applyRecCorrections, bootstrapPlan } from "../src/finance/bootstrap";
 import type { SavedPlan } from "../src/finance/persistence";
 import { createCalendarTimeAxis } from "../src/finance/time-axis";
-import { PlayheadReadout } from "../src/finance/components/PlayheadReadout";
+import { figureRoom, PlayheadReadout } from "../src/finance/components/PlayheadReadout";
 import { testPlan } from "../src/finance/test-plans";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,6 +156,35 @@ describe("the header reads a past day", () => {
     act(() => core.setPlayPosition(0));
     expect(text()).toContain("Caja");
     expect(text()).toContain("Deuda");
+  });
+
+  it("keeps one room for every day: the longest figures of the plan, past included", () => {
+    const point = (cashAfter: number, debtAfter: number) => ({ cashAfter, debtAfter }) as FinancialProjectionPoint;
+    const projection = { initialDebt: 900, points: [point(5000, 80_000), point(-114_900, 1_250_000)] };
+    expect(figureRoom({ initialCash: 100 }, projection)).toEqual({
+      cash: "-$114,900".length,
+      debt: "$1,250,000".length,
+    });
+    // An ordinary plan: always the same room, so an edit does not move it either.
+    expect(figureRoom({ initialCash: 100 }, { initialDebt: 0, points: [] })).toEqual({ cash: 8, debt: 8 });
+    const history = [{ date: SET_ON, cash: 2_000_000 }];
+    expect(figureRoom({ initialCash: 0, history }, { initialDebt: 0, points: [] })).toEqual({
+      cash: "$2,000,000".length,
+      debt: "+$2,000,000".length,
+    });
+
+    const { core, bridge } = setup(bootstrapPlan(TODAY, saved(planSetOn17())).doc);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(React.createElement(PlayheadReadout, { bridge })));
+    const style = () => container.querySelector(".fin-readout")!.getAttribute("style");
+    const before = style();
+    expect(before).toContain("--cash-ch");
+    for (const day of [-6, -3, 40, 200]) {
+      act(() => core.setPlayPosition(day));
+      expect(style()).toBe(before);
+    }
   });
 });
 

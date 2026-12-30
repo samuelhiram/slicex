@@ -6,6 +6,7 @@
 import {
   accountActivity,
   cardCycleDates,
+  happenedMovements,
   historyStart,
   itemRuleAmount,
   occurrenceEditAmounts,
@@ -889,6 +890,11 @@ export function buildTrackMeta(
   autoRows: ReadonlySet<string> = new Set(),
 ): Map<string, PlaylistTrackMeta> {
   const impacts = itemImpacts(projection);
+  // What already happened has no event ahead: its row still says its amount.
+  for (const movement of happenedMovements(doc)) {
+    if (movement.cardId !== undefined) continue;
+    impacts.set(movement.id, movement.kind === "income" ? movement.amount : -movement.amount);
+  }
   const period = doc.horizonMonths === 12 ? "/año" : ` en ${doc.horizonMonths} meses`;
   const byTrack = new Map<string, FinancialItem[]>();
   for (const item of doc.items) {

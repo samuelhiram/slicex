@@ -1,6 +1,6 @@
 // Reading of the projection on the marked day (the red line) — or the day
 // under the pointer: date, cash and total debt. It lives in the header,
-// right after the verdict, big (.fin-readout--header); its two figures
+// right after the verdict (.fin-readout--header); its two figures
 // double as the money lane's legend: the thick line is the cash ("Caja"),
 // the thin grey one the debt ("Deuda"). On a day already lived (left of
 // today, the plan's memory) it says what you had ("Tenías") and how it
@@ -13,6 +13,7 @@
 // AFTER a keyboard move (arrows, Inicio / Fin), like the visible range in
 // NavControls.
 import * as React from "react";
+import type { FinancialDocument, FinancialProjection } from "@slicex/core";
 import type { FinancialBridgeApi } from "../bridge-api";
 import { formatDateLong, formatDateWeekday, formatMoneyWhole, formatSignedMoneyWhole } from "../format";
 import { useFinancialRevision, useHoverDay, usePlayheadDay } from "./FinancialUi";
@@ -21,6 +22,43 @@ import { useFinancialRevision, useHoverDay, usePlayheadDay } from "./FinancialUi
 // driven, and how long the day must rest before it is read.
 export const KEYBOARD_INTENT_MS = 1500;
 export const DAY_ANNOUNCE_DELAY_MS = 450;
+
+/** Never less room than "$114,900": a plan of ordinary size never resizes. */
+const MIN_FIGURE_CHARS = 8;
+
+/**
+ * Characters of the longest cash and the longest second figure (debt, or
+ * "Hasta hoy" on a lived day) of ANY day of the plan. Each figure keeps that
+ * room, so the reading — and the header after it — never moves as the day
+ * or the pointer does. Pure; O(points), once per revision.
+ */
+export function figureRoom(
+  doc: Pick<FinancialDocument, "initialCash" | "history">,
+  projection: Pick<FinancialProjection, "initialDebt" | "points">,
+): { cash: number; debt: number } {
+  let cashMin = doc.initialCash;
+  let cashMax = doc.initialCash;
+  let debtMax = projection.initialDebt;
+  for (const point of projection.points) {
+    if (point.cashAfter < cashMin) cashMin = point.cashAfter;
+    if (point.cashAfter > cashMax) cashMax = point.cashAfter;
+    if (point.debtAfter > debtMax) debtMax = point.debtAfter;
+  }
+  let since = 0;
+  for (const { cash } of doc.history ?? []) {
+    if (cash < cashMin) cashMin = cash;
+    if (cash > cashMax) cashMax = cash;
+    since = Math.max(since, Math.abs(doc.initialCash - cash));
+  }
+  return {
+    cash: Math.max(MIN_FIGURE_CHARS, formatMoneyWhole(cashMin).length, formatMoneyWhole(cashMax).length),
+    debt: Math.max(
+      MIN_FIGURE_CHARS,
+      formatMoneyWhole(debtMax).length,
+      since > 0 ? formatSignedMoneyWhole(since).length : 0,
+    ),
+  };
+}
 
 export interface PlayheadReadoutProps {
   bridge: FinancialBridgeApi;
@@ -64,6 +102,13 @@ export function PlayheadReadout({ bridge, className, keyboardIntentRef, followHo
     // `revision` is the cache key for document / projection changes.
   }, [bridge, revision, shownDay]);
 
+  // The room of the widest figures of the whole plan, not of this day.
+  const roomStyle = React.useMemo(() => {
+    const room = figureRoom(bridge.getDocument(), bridge.getProjection());
+    return { "--cash-ch": room.cash, "--debt-ch": room.debt } as React.CSSProperties;
+    // `revision` is the cache key for document / projection changes.
+  }, [bridge, revision]);
+
   const [spoken, setSpoken] = React.useState("");
   const firstDay = React.useRef(true);
   React.useEffect(() => {
@@ -99,13 +144,14 @@ export function PlayheadReadout({ bridge, className, keyboardIntentRef, followHo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day]);
 
-  // "jue 19 nov 2026" in parts, so a layout can stack them (the header's
-  // small calendar: weekday and year over the day); the text is unchanged.
+  // "jue 19 nov 2026" in parts, so a layout can weigh them (the day
+  // stands out) and drop weekday and year where the header is narrow.
   const [weekday = "", dayNumber = "", month = "", year = ""] = formatDateWeekday(view.date).split(" ");
 
   return (
     <div
       className={className ? `fin-readout ${className}` : "fin-readout"}
+      style={roomStyle}
       data-state={view.state}
       data-source={hovering ? "hover" : "playhead"}
       role="group"
@@ -122,12 +168,6 @@ export function PlayheadReadout({ bridge, className, keyboardIntentRef, followHo
         <span className="fin-readout__swatch fin-readout__swatch--cash" aria-hidden="true" />
         <span className="fin-readout__label">
           {view.past ? "Tenías" : "Caja"}
-          {/* Where the date block gives way (narrow headers), the label
-              names the day the figures are for. */}
-          <span className="fin-readout__label-day">
-            {" · "}
-            {dayNumber} {month}
-          </span>
         </span>
         <span
           className="fin-readout__cash"

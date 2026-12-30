@@ -43,7 +43,9 @@ const groupRights = new Float64Array(GROUP_CAP);
 let groupCount = 0;
 // The group chip in the single row: its height, the text's inner pad, and
 // the room kept clear before it (so a day number never reads as its date).
+// (a slim ruler takes the chip down with it: 3 px of air on each side.)
 const GROUP_CHIP_H = 20;
+const GROUP_CHIP_AIR = 3;
 const GROUP_CHIP_PAD = 6;
 const GROUP_CHIP_LEAD = 4;
 const GROUP_CLEARANCE = 8;
@@ -236,6 +238,7 @@ export function drawRulerChrome(
   // marks where each group starts.
   groupCount = 0;
   if (singleRow) {
+    const chipHeight = Math.min(GROUP_CHIP_H, rulerHeight - GROUP_CHIP_AIR * 2);
     for (let i = 0; i < bands.length; i += 1) {
       const band = bands[i]!;
       if (band.kind !== "group") continue;
@@ -256,9 +259,9 @@ export function drawRulerChrome(
       if (x + width > band.x1 - GROUP_CHIP_LEAD) x = band.x1 - GROUP_CHIP_LEAD - width;
       if (x < band.x0 + 2 || x < left + 2) continue;
       if (x < pillRight + LABEL_GAP && x + width > pillLeft - LABEL_GAP) continue;
-      const chipTop = labelY + Math.round((TICK_LABEL_SIZE + 3 - GROUP_CHIP_H) / 2);
+      const chipTop = labelY + Math.round((TICK_LABEL_SIZE + 3 - chipHeight) / 2);
       graphics
-        .roundRect(x, chipTop, width, GROUP_CHIP_H, 6)
+        .roundRect(x, chipTop, width, chipHeight, 6)
         .fill({ color: COLORS.text, alpha: 0.08 });
       addText(textLayer, label, x + GROUP_CHIP_PAD, labelY - 1, {
         color: COLORS.text,

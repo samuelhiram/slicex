@@ -467,6 +467,33 @@ describe("overview lane — cached layer", () => {
     expect(valley!.y).toBeLessThanOrEqual(lane.y + 8);
   });
 
+  it("a slim lane (40 px) keeps the pill whole inside it and the threshold's name off the pin and the pill", () => {
+    const { parts, layer } = makeLaneLayer();
+    const core = createPlaylistCore(sizedDemoState(), { metrics: { ...LANE_M, overviewLaneHeight: 40 } });
+    const lane = core.getPresentation().layout.overviewRect;
+    expect(lane.height).toBe(40);
+    // The pin at every height of the lane: over, under or beside it.
+    for (const value of [0, 200, 400, 600, 800]) {
+      layer.sync(core.getPresentation(), {
+        ...overviewData(stepSeries(40, (i) => i * 20)),
+        thresholds: [{ value: 300, tone: "warning", label: "reserve" }],
+        annotations: [{ beat: 2, value, label: "low", tone: "warning" }],
+        corner: { width: 38, height: 38 },
+      });
+      const shown = parts.curveText.children as unknown as Array<{ text: string; visible: boolean; x: number; y: number }>;
+      const low = shown.find((child) => child.visible && child.text === "low");
+      const reserve = shown.find((child) => child.visible && child.text === "reserve");
+      expect(low).toBeDefined();
+      expect(reserve).toBeDefined();
+      // The pill: 16 px, its text 2 px inside.
+      expect(low!.y - 2).toBeGreaterThanOrEqual(lane.y);
+      expect(low!.y + 14).toBeLessThanOrEqual(lane.y + lane.height);
+      const pillRight = low!.x - 7 + 3 * 6.6 + 14;
+      const apart = Math.abs(low!.y - reserve!.y) >= 14 || reserve!.x >= pillRight;
+      expect(apart).toBe(true);
+    }
+  });
+
   it("rebuilds only on data ref / scrollX / pxPerBeat / width — never on hover or playhead", () => {
     const { layer, parts } = makeLaneLayer();
     const core = laneCore();

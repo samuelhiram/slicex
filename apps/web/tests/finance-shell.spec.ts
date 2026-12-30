@@ -210,9 +210,6 @@ vi.mock("../src/finance/financial-bridge", async () => {
     readonly getDragAnnotation = vi.fn(() => this.annotation);
     readonly getTrackMeta = vi.fn((_trackId: string) => this.meta);
     // Waves 2–4 (covered for real in finance-waves.spec.ts).
-    isHighlighted() {
-      return false;
-    }
     canExtend() {
       return true;
     }
@@ -225,13 +222,6 @@ vi.mock("../src/finance/financial-bridge", async () => {
     levelDrag() {
       return null;
     }
-    valleyAt() {
-      return null;
-    }
-    applyValleyFix() {
-      return false;
-    }
-    setHighlight() {}
     private preview: unknown = null;
     setPreview(preview: unknown) {
       this.preview = preview;
@@ -585,11 +575,20 @@ describe("the lock on each object: fixed or free dates", () => {
     expect(document.body.textContent).toContain(`${item.name}: fechas libres.`);
   });
 
-  it("the right button is the silencer: no menu, what it crosses flips (announced)", async () => {
+  it("the right button deletes, held on its second click silences: each one announced", async () => {
     const { bridge } = await mountShell();
     const options = hoisted.interactionOptions.at(-1)!;
-    expect(options.rightButton).toBe("mute");
+    expect(options.rightButton).toBe("delete");
     const [a, b] = bridge.getDocument().items;
+    // The silencer says it is on while it is held.
+    act(() => options.onSilencer!(true));
+    expect(document.querySelector('.fin-notice[data-kind="peek"]')!.textContent).toContain("Excluir");
+    act(() => options.onSilencer!(false));
+    expect(document.querySelector('.fin-notice[data-kind="peek"]')).toBeNull();
+    // Its first click deleted something: it says it is back, nothing to undo.
+    act(() => options.onEdit!({ kind: "restore", clipIds: [a!.id], labels: [a!.name] }));
+    expect(document.body.textContent).toContain(`Sigue en tu plan: ${a!.name}`);
+    expect(buttonByText("Deshacer")).toBeFalsy();
     act(() =>
       options.onEdit!({ kind: "mute", clipIds: [a!.id, b!.id], labels: [a!.name, b!.name], muted: [true, true] }),
     );
@@ -601,8 +600,8 @@ describe("the lock on each object: fixed or free dates", () => {
   });
 });
 
-describe("react-9: the day's reading and 'Pagar deudas' live in the header", () => {
-  it("the reading follows the verdict; 'Pagar deudas' is a header button whose rail opens beside the stage; no time navigator on the canvas", async () => {
+describe("react-9: the day's reading and 'Simular' live in the header", () => {
+  it("the reading follows the verdict; 'Simular' is a header button whose rail opens beside the stage; no time navigator on the canvas", async () => {
     loadGlobalsCss();
     await mountShell();
     const readout = document.querySelector<HTMLElement>(".fin-readout")!;
@@ -616,10 +615,10 @@ describe("react-9: the day's reading and 'Pagar deudas' live in the header", () 
       readout.compareDocumentPosition(document.querySelector(".fin-summary__metrics")!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    // "Pagar deudas": a button of the header's actions.
+    // "Simular": a button of the header's actions.
     const toggle = document.querySelector<HTMLButtonElement>(".fin-side__tab")!;
     expect(toggle.closest(".fin-summary__actions")).not.toBeNull();
-    expect(toggle.textContent).toContain("Pagar deudas");
+    expect(toggle.textContent).toContain("Simular");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     // UX-47: the open rail is a column BESIDE the stage (it pushes the
     // canvas), so it never covers the row headers.
@@ -668,7 +667,7 @@ describe("Ola 1 wiring: providers, money lane, endless tracks", () => {
     expect(meta).toBe(bridge.getTrackMeta.mock.results.at(-1)!.value);
   });
 
-  it("creates the core with the 80px money lane and endless tracks (tall window)", async () => {
+  it("creates the core with the 40px money lane and endless tracks (tall window)", async () => {
     withWindowHeight(1000);
     const { bridge } = await mountShell();
     const options = hoisted.coreOptions[0]!;
@@ -677,13 +676,16 @@ describe("Ola 1 wiring: providers, money lane, endless tracks", () => {
     // Everything else is the finance metrics (weeks as bars, year zoom).
     expect(options.metrics).toEqual({
       ...FINANCE_PLAYLIST_METRICS,
-      overviewLaneHeight: 80,
+      // The header column holds the controls only (HEADER_COLUMN).
+      trackHeaderControlsOnly: true,
+      trackHeaderWidth: 120,
+      overviewLaneHeight: 40,
     });
-    expect(bridge.core.metrics.overviewLaneHeight).toBe(80);
+    expect(bridge.core.metrics.overviewLaneHeight).toBe(40);
     // DOM overlays align below ruler + lane through these two variables.
     const shell = document.querySelector<HTMLElement>(".playlist-shell")!;
     expect(shell.dataset.density).toBe("comfortable");
-    expect(shell.style.getPropertyValue("--pl-lane-h")).toBe("80px");
+    expect(shell.style.getPropertyValue("--pl-lane-h")).toBe("40px");
     expect(shell.style.getPropertyValue("--pl-ruler-h")).toBe(
       `${FINANCE_PLAYLIST_METRICS.rulerHeight}px`,
     );
@@ -695,13 +697,16 @@ describe("Ola 1 wiring: providers, money lane, endless tracks", () => {
     const options = hoisted.coreOptions[0]!;
     expect(options.metrics).toEqual({
       ...FINANCE_PLAYLIST_METRICS,
+      // The header column holds the controls only (HEADER_COLUMN).
+      trackHeaderControlsOnly: true,
+      trackHeaderWidth: 120,
       trackHeight: 60,
-      overviewLaneHeight: 72,
+      overviewLaneHeight: 40,
     });
     expect(bridge.core.metrics.trackHeight).toBe(60);
     const shell = document.querySelector<HTMLElement>(".playlist-shell")!;
     expect(shell.dataset.density).toBe("compact");
-    expect(shell.style.getPropertyValue("--pl-lane-h")).toBe("72px");
+    expect(shell.style.getPropertyValue("--pl-lane-h")).toBe("40px");
   });
 });
 

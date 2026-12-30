@@ -9,6 +9,9 @@
 // pointer enters it — passing over it again without letting go flips it
 // back; one undo entry, reported as a "mute" edit (what ended different);
 // never a menu over the timeline, whatever the tool (Zoom zooms out).
+//
+// rightButton: "delete" — a click on a clip deletes it; a double click with
+// the second press held is that silencer, anywhere over the timeline.
 import { describe, expect, it } from "vitest";
 import {
   createDemoPlaylistState,
@@ -27,12 +30,12 @@ const PX = 20;
 
 type Listener = (event: Event) => void;
 
-function pointer(x: number, y: number, button: number): PointerEvent {
+function pointer(x: number, y: number, button: number, timeStamp = 0): PointerEvent {
   return {
     pointerId: 1,
     button,
     detail: 1,
-    timeStamp: 0,
+    timeStamp,
     clientX: x,
     clientY: y,
     altKey: false,
@@ -44,7 +47,7 @@ function pointer(x: number, y: number, button: number): PointerEvent {
   } as unknown as PointerEvent;
 }
 
-function setup(tool: PlaylistToolId, rightButton?: "tool" | "menu" | "mute") {
+function setup(tool: PlaylistToolId, rightButton?: "tool" | "menu" | "mute" | "delete") {
   const base = createDemoPlaylistState();
   const clips: PlaylistClip[] = [0, 1].map((index) => ({
     id: `c${index}`,
@@ -78,10 +81,25 @@ function setup(tool: PlaylistToolId, rightButton?: "tool" | "menu" | "mute") {
     dispatchEvent: () => true,
   } as unknown as HTMLElement;
   const edits: PlaylistEditEvent[] = [];
+  const silencer: boolean[] = [];
+  // The undo position when each edit was reported.
+  const tokens: unknown[] = [];
+  const pending: Array<string[] | null> = [];
   const controller = createPlaylistInteractionController(
     host,
     core,
-    rightButton ? { rightButton, onEdit: (edit) => edits.push(edit), toolCursors: { mute: "mute-cursor" } } : {},
+    rightButton
+      ? {
+          rightButton,
+          onEdit: (edit) => {
+            edits.push(edit);
+            tokens.push(core.historyToken());
+          },
+          onSilencer: (active) => silencer.push(active),
+          onPendingChange: (next) => pending.push(next ? [...next.clipIds] : null),
+          toolCursors: { mute: "mute-cursor" },
+        }
+      : {},
   );
   const centre = (id: string) => {
     const view = core.getPresentation().clipViewsById.get(id)!;
@@ -111,10 +129,11 @@ function setup(tool: PlaylistToolId, rightButton?: "tool" | "menu" | "mute") {
     listeners.get("pointermove")?.(pointer(b.x, b.y, 2));
     listeners.get("pointerup")?.(pointer(b.x, b.y, 2));
   };
-  const press = (x: number, y: number) => listeners.get("pointerdown")?.(pointer(x, y, 2));
+  const press = (x: number, y: number, at = 0) => listeners.get("pointerdown")?.(pointer(x, y, 2, at));
+  const cancel = (x: number, y: number) => listeners.get("pointercancel")?.(pointer(x, y, 2));
   const move = (x: number, y: number) => listeners.get("pointermove")?.(pointer(x, y, 2));
   const release = (x: number, y: number) => listeners.get("pointerup")?.(pointer(x, y, 2));
-  return { core, controller, rightSweep, rightClickEmpty, rightSweepFromEmpty, edits, centre, press, move, release };
+  return { core, controller, rightSweep, rightClickEmpty, rightSweepFromEmpty, edits, centre, press, move, release, cancel, silencer, pending, tokens, host };
 }
 
 describe("rightButton 'menu': the context menu, whatever the tool", () => {
@@ -213,5 +232,140 @@ describe("rightButton 'mute': the silencer, whatever the tool", () => {
     rightClickEmpty();
     expect(core.getState().viewport.pxPerBeat).toBeLessThan(before);
     controller.destroy();
+  });
+});
+
+describe("rightButton 'delete': click deletes, double click held silences", () => {
+  const ids = (core: { getState(): PlaylistState }) => core.getState().clips.map((clip) => clip.id);
+  const muted = (core: { getState(): PlaylistState }) =>
+    core.getState().clips.filter((clip) => clip.muted === true).map((clip) => clip.id);
+
+  for (const tool of ["select", "draw", "paint", "mute", "delete", "slice", "slip"] as const) {
+    it(`${tool}: a click deletes that clip on release (one undo, reported), never what it is dragged over`, () => {
+      const t = setup(tool, "delete");
+      const c0 = t.centre("c0");
+      t.press(c0.x, c0.y);
+      expect(t.pending).toEqual([["c0"]]);
+      expect(ids(t.core)).toEqual(["c0", "c1"]);
+      t.release(c0.x, c0.y);
+      expect(ids(t.core)).toEqual(["c1"]);
+      expect(t.edits).toEqual([{ kind: "delete", clipIds: ["c0"], labels: ["Clip 0"] }]);
+      expect(t.core.getState().contextMenu).toBeNull();
+      t.core.undo();
+      expect(ids(t.core)).toEqual(["c0", "c1"]);
+      t.controller.destroy();
+    });
+  }
+
+  it("letting go off the clip, or losing the pointer, deletes nothing; coming back to it does", () => {
+    const t = setup("select", "delete");
+    const c0 = t.centre("c0");
+    const c1 = t.centre("c1");
+    t.press(c0.x, c0.y, 0);
+    t.move(c1.x, c1.y);
+    t.release(c1.x, c1.y);
+    t.press(c0.x, c0.y, 5000);
+    t.cancel(c0.x, c0.y);
+    expect(ids(t.core)).toEqual(["c0", "c1"]);
+    expect(t.edits).toEqual([]);
+    expect(t.core.canUndo()).toBe(false);
+    t.press(c0.x, c0.y, 10000);
+    t.move(c1.x, c1.y);
+    t.move(c0.x, c0.y);
+    t.release(c0.x, c0.y);
+    expect(ids(t.core)).toEqual(["c1"]);
+    t.controller.destroy();
+  });
+
+  it("empty space: one click does nothing; the second, held, silences what it crosses", () => {
+    const t = setup("select", "delete");
+    const [c0, c1] = [t.centre("c0"), t.centre("c1")];
+    const at = { x: c0.x - 4 * PX, y: c0.y };
+    t.press(at.x, at.y, 0);
+    t.move(c0.x, c0.y);
+    t.release(at.x, at.y);
+    expect(muted(t.core)).toEqual([]);
+    t.press(at.x + 1, at.y, 200);
+    expect(t.silencer).toEqual([true]);
+    expect(t.host.style.cursor).toBe("mute-cursor");
+    t.move(c0.x, c0.y);
+    t.move(c1.x, c1.y);
+    t.release(c1.x, c1.y);
+    expect(t.silencer).toEqual([true, false]);
+    expect(ids(t.core)).toEqual(["c0", "c1"]);
+    expect(muted(t.core)).toEqual(["c0", "c1"]);
+    expect(t.edits.map((edit) => edit.kind)).toEqual(["mute"]);
+    t.controller.destroy();
+  });
+
+  it("on a clip: what the first click deleted comes back, and is silenced instead", () => {
+    const t = setup("select", "delete");
+    const c0 = t.centre("c0");
+    t.press(c0.x, c0.y, 0);
+    t.release(c0.x, c0.y);
+    expect(ids(t.core)).toEqual(["c1"]);
+    t.press(c0.x, c0.y, 200);
+    expect(ids(t.core)).toEqual(["c0", "c1"]);
+    expect(muted(t.core)).toEqual(["c0"]);
+    t.release(c0.x, c0.y);
+    expect(t.edits.map((edit) => edit.kind)).toEqual(["delete", "restore", "mute"]);
+    // One step back: as before both clicks.
+    t.core.undo();
+    expect(ids(t.core)).toEqual(["c0", "c1"]);
+    expect(muted(t.core)).toEqual([]);
+    expect(t.core.canUndo()).toBe(false);
+    t.controller.destroy();
+  });
+
+  it("an edit is reported once its undo step exists: the host's 'Deshacer' stays valid", () => {
+    const t = setup("select", "delete");
+    const [c0, c1] = [t.centre("c0"), t.centre("c1")];
+    t.press(c0.x, c0.y, 0);
+    t.release(c0.x, c0.y);
+    expect(t.tokens).toEqual([t.core.historyToken()]);
+    t.press(c1.x - 5 * PX, c1.y, 5000);
+    t.release(c1.x - 5 * PX, c1.y);
+    t.press(c1.x - 5 * PX, c1.y, 5200);
+    t.move(c1.x, c1.y);
+    t.release(c1.x, c1.y);
+    expect(t.edits.at(-1)!.kind).toBe("mute");
+    expect(t.tokens.at(-1)).toBe(t.core.historyToken());
+    t.controller.destroy();
+  });
+
+  it("two clicks far apart in time or place are two clicks", () => {
+    const t = setup("select", "delete");
+    const [c0, c1] = [t.centre("c0"), t.centre("c1")];
+    t.press(c0.x, c0.y, 0);
+    t.release(c0.x, c0.y);
+    t.press(c1.x, c1.y, 200);
+    t.release(c1.x, c1.y);
+    expect(ids(t.core)).toEqual([]);
+    t.press(c1.x, c1.y, 5000);
+    expect(t.silencer).toEqual([]);
+    t.controller.destroy();
+  });
+
+  it("something else changed in between: it is not undone", () => {
+    const t = setup("select", "delete");
+    const c0 = t.centre("c0");
+    t.press(c0.x, c0.y, 0);
+    t.release(c0.x, c0.y);
+    t.core.setClipsMuted(["c1"], true);
+    t.press(c0.x, c0.y, 200);
+    expect(ids(t.core)).toEqual(["c1"]);
+    expect(muted(t.core)).toEqual(["c1"]);
+    t.controller.destroy();
+  });
+
+  it("zoom keeps 'right button zooms out'", () => {
+    const t = setup("zoom", "delete");
+    const before = t.core.getState().viewport.pxPerBeat;
+    const c0 = t.centre("c0");
+    t.press(c0.x, c0.y);
+    t.release(c0.x, c0.y);
+    expect(t.core.getState().viewport.pxPerBeat).toBeLessThan(before);
+    expect(ids(t.core)).toEqual(["c0", "c1"]);
+    t.controller.destroy();
   });
 });

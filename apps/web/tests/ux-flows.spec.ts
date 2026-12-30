@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // UX audit 2026-11-11, group C (conciliar, analizar y simular): Rec, the "/"
-// bar, the valley card, futures, the scenario / avalanche rail and the
+// bar, futures, the scenario / avalanche rail and the
 // statement dialog. Logic against a REAL FinancialBridge + playlist core
 // (undo is the core's history); components rendered headless.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,13 +37,10 @@ import { formatMoneyWhole } from "../src/finance/format";
 import { CommandBar } from "../src/finance/components/CommandBar";
 import { AnnouncerProvider } from "../src/ui/announcer";
 import { Futures, MAIN_BRANCH_ID, uniqueFutureName } from "../src/finance/futures";
-import {
-  ValleyCard,
-  VALLEY_HOVER_GRACE_MS,
-  VALLEY_TRAVEL_GRACE_MS,
-} from "../src/finance/components/ValleyCard";
 import { StatementDialog } from "../src/finance/components/StatementDialog";
 import { DebtStrategyPanel, todayExtraPayment } from "../src/finance/components/DebtStrategyPanel";
+import { ScenarioPanel } from "../src/finance/components/ScenarioPanel";
+import { TrialNotice } from "../src/finance/components/TrialNotice";
 import { FuturesMenu } from "../src/finance/components/FuturesMenu";
 import { CHART_SETTINGS_KEY, getChartSettings, resetChartSettingsForTests } from "../src/finance/chart-settings";
 import { RecDialog, recResultLine } from "../src/finance/components/RecDialog";
@@ -350,7 +347,7 @@ describe("UX-33: '/' and the editor give the same first installment for the same
 
 // --- UX-21 / UX-54 / UX-20: futures -------------------------------------------
 
-describe("UX-21: 'Probar cambios' never edits the real plan until you keep it", () => {
+describe("UX-21: 'Copia temporal' never edits the real plan until you keep it", () => {
   function futuresSession() {
     const doc = createDemoFinancialDocument(TODAY);
     const { core, bridge } = setup(doc);
@@ -406,6 +403,26 @@ describe("UX-21: 'Probar cambios' never edits the real plan until you keep it", 
     expect(futures.getActiveId()).toBe(trial.id);
     expect(bridge.getProjection().finalCash).toBe(horizon - 25000);
   });
+
+  it("while it lasts: the timeline's frame and its notice, both gone with 'Descartar'", () => {
+    const { bridge, futures } = futuresSession();
+    mount(
+      h(AnnouncerProvider, null, h(ScenarioPanel, { bridge, futures, today: TODAY }), h(TrialNotice, { futures })),
+    );
+    const notice = () => document.querySelector<HTMLElement>('.fin-notice[data-kind="trial"]');
+    expect(document.querySelector(".fin-trial-frame")).toBeNull();
+    expect(notice()).toBeNull();
+    click(buttonByText("Crear copia temporal")!);
+    expect(futures.activeTrial()?.name).toBe("Copia temporal");
+    expect(document.querySelector(".fin-trial-frame")).not.toBeNull();
+    expect(notice()!.textContent).toContain(
+      "Probando con copia temporal. Puedes descartar los cambios cuando quieras.",
+    );
+    click([...notice()!.querySelectorAll("button")].find((b) => b.textContent === "Descartar")!);
+    expect(futures.activeTrial()).toBeNull();
+    expect(document.querySelector(".fin-trial-frame")).toBeNull();
+    expect(notice()).toBeNull();
+  });
 });
 
 describe("UX-54 / UX-20: futures have unique names, a decision and figures", () => {
@@ -449,146 +466,6 @@ describe("UX-54 / UX-20: futures have unique names, a decision and figures", () 
     expect(changed).not.toBe(active);
     expect(changed.finalCash).toBe(active.finalCash + 1000);
     expect(futures.summaryOf(MAIN_BRANCH_ID)).toBe(main);
-  });
-});
-
-// --- UX-06 / UX-50 / UX-26 / UX-27 / UX-58: the valley card -----------------------
-
-describe("UX-06 / UX-50: the valley card shows each fix's cost and keeps one primary", () => {
-  function openValley() {
-    const doc = createDemoFinancialDocument(TODAY);
-    const { core, bridge } = setup(doc);
-    const warning = bridge.getWarnings()[0]!;
-    const day = bridge.beatAtDate(warning.date);
-    core.setPlayPosition(day);
-    mount(h(AnnouncerProvider, null, h(ValleyCard, { bridge, hoverDay: null })));
-    return { core, bridge, day };
-  }
-
-  it("each fix: 'tu punto más bajo', the horizon, and a warning when it pays a debt late", () => {
-    openValley();
-    const fixes = [...document.querySelectorAll(".fin-valley__fix")];
-    expect(fixes.length).toBeGreaterThan(0);
-    for (const fix of fixes) {
-      expect(fix.textContent).toContain("tu punto más bajo");
-      expect(fix.textContent).not.toMatch(/· mínimo \$/);
-      expect(fix.querySelector(".fin-valley__fix-cost")!.textContent).toMatch(/^Al horizonte: caja /);
-    }
-    const loan = fixes.find((fix) => fix.textContent!.includes("Préstamo personal"))!;
-    expect(loan.getAttribute("data-risk")).toBe("debt");
-    expect(loan.querySelector(".fin-valley__fix-warning")!.textContent).toContain("intereses moratorios");
-    // One filled primary, never the one that pays a debt late.
-    const primaries = document.querySelectorAll(".fin-valley__apply.fin-button--primary");
-    expect(primaries.length).toBe(1);
-    expect(loan.querySelector(".fin-button--primary")).toBeNull();
-  });
-
-  it("headings and a full accessible name; the title is focusable (#fin-valley-title)", () => {
-    openValley();
-    const card = document.querySelector<HTMLElement>(".fin-valley")!;
-    const name = card
-      .getAttribute("aria-labelledby")!
-      .split(" ")
-      .map((id) => document.getElementById(id)!.textContent)
-      .join(" ");
-    expect(name).toMatch(/^Te quedas en rojo [−-]?\$[\d,]+ el \d+ nov$/);
-    const title = document.getElementById("fin-valley-title")!;
-    expect(title.tagName).toBe("H2");
-    expect(title.tabIndex).toBe(-1);
-    expect([...card.querySelectorAll("h3")].map((el) => el.textContent)).toEqual(["Lo cavan", "Arreglos"]);
-  });
-
-  it("focusing a fix previews it on the lane (deferred); Aplicar is announced with Deshacer", () => {
-    vi.useFakeTimers();
-    const { bridge } = openValley();
-    const before = bridge.getDocument();
-    const apply = document.querySelector<HTMLButtonElement>(".fin-valley__apply.fin-button--primary")!;
-    act(() => apply.focus());
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(bridge.getPreview()?.kind).toBe("document");
-    expect(document.querySelector(".fin-valley__effect")!.textContent).toMatch(/^Tu caja: /);
-    click(apply);
-    expect(bridge.getDocument()).not.toBe(before);
-    expect(liveText()).toMatch(/aplicado\. Tu punto más bajo/);
-    click(buttonByText("Deshacer")!);
-    expect(bridge.getDocument().items).toEqual(before.items);
-  });
-
-  it("UX-50: from the valley to the card within the grace it stays; 'Dejar abierta' keeps it", () => {
-    vi.useFakeTimers();
-    const doc = createDemoFinancialDocument(TODAY);
-    const { bridge } = setup(doc);
-    const day = bridge.beatAtDate(bridge.getWarnings()[0]!.date);
-    const render = (hoverDay: number | null) =>
-      act(() => root!.render(h(AnnouncerProvider, null, h(ValleyCard, { bridge, hoverDay }))));
-    mount(h(AnnouncerProvider, null, h(ValleyCard, { bridge, hoverDay: day })));
-    expect(document.querySelector(".fin-valley")).not.toBeNull();
-    // The pointer leaves the lane on its way to the card…
-    render(null);
-    act(() => {
-      vi.advanceTimersByTime(100);
-    });
-    expect(document.querySelector(".fin-valley")).not.toBeNull();
-    // …and enters the card before the grace ends: it stays.
-    act(() => {
-      document.querySelector(".fin-valley")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
-    });
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(document.querySelector(".fin-valley")).not.toBeNull();
-    click(buttonByText("Dejar abierta")!);
-    act(() => {
-      document.querySelector(".fin-valley")!.dispatchEvent(
-        new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
-      );
-    });
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(document.querySelector(".fin-valley")).not.toBeNull();
-    // Kept: Escape from inside closes it.
-    const close = document.querySelector<HTMLButtonElement>(".fin-valley__close")!;
-    act(() => close.focus());
-    press(close, "Escape");
-    expect(document.querySelector(".fin-valley")).toBeNull();
-  });
-
-  it("without the pointer reaching the card, the hover card goes after the travel grace", () => {
-    vi.useFakeTimers();
-    const doc = createDemoFinancialDocument(TODAY);
-    const { bridge } = setup(doc);
-    const day = bridge.beatAtDate(bridge.getWarnings()[0]!.date);
-    mount(h(ValleyCard, { bridge, hoverDay: day }));
-    act(() => root!.render(h(ValleyCard, { bridge, hoverDay: null })));
-    act(() => {
-      vi.advanceTimersByTime(VALLEY_HOVER_GRACE_MS + 50);
-    });
-    expect(document.querySelector(".fin-valley")).not.toBeNull();
-    act(() => {
-      vi.advanceTimersByTime(VALLEY_TRAVEL_GRACE_MS);
-    });
-    expect(document.querySelector(".fin-valley")).toBeNull();
-  });
-
-  it("crossing lane days without a valley on the way does not replace the card at once", () => {
-    vi.useFakeTimers();
-    const doc = createDemoFinancialDocument(TODAY);
-    const { bridge } = setup(doc);
-    const warning = bridge.getWarnings()[0]!;
-    const day = bridge.beatAtDate(warning.date);
-    const calm = bridge.beatAtDate(addDays(warning.date, 40));
-    expect(bridge.valleyAt(calm)).toBeNull();
-    mount(h(ValleyCard, { bridge, hoverDay: day }));
-    act(() => root!.render(h(ValleyCard, { bridge, hoverDay: calm })));
-    expect(document.querySelector(".fin-valley")).not.toBeNull();
-    act(() => root!.render(h(ValleyCard, { bridge, hoverDay: calm + 1 })));
-    act(() => {
-      vi.advanceTimersByTime(VALLEY_HOVER_GRACE_MS + 50);
-    });
-    expect(document.querySelector(".fin-valley")).toBeNull();
   });
 });
 
@@ -645,7 +522,7 @@ describe("UX-52: the statement says what each row does in words", () => {
 
 // --- UX-55: the avalanche becomes a decision ----------------------------------------
 
-describe("UX-55: 'Abonar $X a <deuda> hoy' never breaks the reserve and is undoable", () => {
+describe("UX-55: 'Simular abono de $X a <deuda>' never breaks the reserve and is undoable", () => {
   const rich = (): FinancialDocument => ({
     id: "rich",
     name: "Con margen",
@@ -698,16 +575,32 @@ describe("UX-55: 'Abonar $X a <deuda> hoy' never breaks the reserve and is undoa
     const { core, bridge } = setup(rich());
     mount(h(AnnouncerProvider, null, h(DebtStrategyPanel, { bridge })));
     expect(document.body.textContent).toContain("va primero a la deuda con la tasa más alta");
-    const button = buttonByText("Abonar")!;
+    const button = buttonByText("Simular abono")!;
     const cash = bridge.getDocument().initialCash;
     click(button);
     const nu = bridge.getItem("nu") as Extract<FinancialItem, { kind: "credit-card" }>;
     expect(nu.balance).toBeLessThan(12000);
     expect(bridge.getDocument().initialCash).toBe(cash - (12000 - nu.balance));
-    expect(liveText()).toMatch(/^Abonaste \$[\d,]+ a Nu hoy/);
+    expect(liveText()).toMatch(/^Simulaste abonar \$[\d,]+ a Nu hoy/);
     core.undo();
     expect((bridge.getItem("nu") as Extract<FinancialItem, { kind: "credit-card" }>).balance).toBe(12000);
     expect(bridge.getDocument().initialCash).toBe(cash);
+  });
+
+  it("pays in a temporary copy (one, reused): the real plan does not change", () => {
+    const { bridge } = setup(rich());
+    const futures = new Futures(bridge, null);
+    const before = bridge.getDocument();
+    mount(h(AnnouncerProvider, null, h(DebtStrategyPanel, { bridge, futures, today: TODAY })));
+    click(buttonByText("Simular abono")!);
+    expect(futures.activeTrial()).not.toBeNull();
+    expect(bridge.getDocument().initialCash).toBeLessThan(before.initialCash);
+    expect(futures.docOf(MAIN_BRANCH_ID)).toEqual(before);
+    const again = buttonByText("Simular abono");
+    if (again) click(again);
+    expect(futures.list()).toHaveLength(2);
+    act(() => void futures.discardTrial());
+    expect(bridge.getDocument().initialCash).toBe(before.initialCash);
   });
 });
 

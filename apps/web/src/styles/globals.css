@@ -85,6 +85,10 @@ body,
   /* Text on the *-soft tints (≥ 5.5:1). */
   --fin-negative-text: #b91c1c;
   --fin-warning-text: #92400e;
+  /* "Copia temporal": you are not on the real plan. */
+  --trial: #e06c00;
+  --trial-soft: rgba(224, 108, 0, 0.12);
+  --trial-text: #9a4a00;
 
   /* "Ajustes del gráfico": each element's theme colour ("Automático"),
      the canvas palette's (palette.ts: tonePositive, toneWarning,
@@ -168,6 +172,9 @@ body,
   --fin-warning-soft: rgba(245, 165, 36, 0.13);
   --fin-negative-text: var(--fin-negative);
   --fin-warning-text: var(--fin-warning);
+  --trial: #ff8f2e;
+  --trial-soft: rgba(255, 143, 46, 0.16);
+  --trial-text: #ffa95c;
 
   --chart-cash: #3ccf7f;
   --chart-minimums: #f5a524;
@@ -232,7 +239,7 @@ button {
 /* How text wraps, everywhere: never one word alone on a last line.
    Running text (paragraphs, hints, captions, details) wraps "pretty" —
    the browser evens out the last lines; titles, labels, empty states and
-   banners "balance" — every line about the same width. Only the style
+   "balance" — every line about the same width. Only the style
    longhand: a `white-space: nowrap` anywhere keeps winning, and a browser
    without it wraps as before. */
 p,
@@ -258,8 +265,7 @@ h4,
 [class*="__title"],
 [class*="__heading"],
 [class*="__label"],
-[class*="__empty"],
-.fin-banner__text {
+[class*="__empty"] {
   text-wrap-style: balance;
 }
 
@@ -547,31 +553,34 @@ h4,
   background-color: var(--surface-3);
 }
 
+/* How many objects a multi-selection holds: a badge on the corner of the
+   Select tool (the first one), out of the flow and never in the way of its
+   click. */
+.playlist-shell__toolbar {
+  position: relative;
+}
+
 .playlist-shell__counter {
-  display: inline-flex;
-  flex: none;
-  align-items: baseline;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
+  position: absolute;
+  top: 0;
+  left: 18px;
+  z-index: 1;
+  display: flex;
+  pointer-events: none;
   user-select: none;
 }
 
-.playlist-shell__counter-value {
-  color: var(--text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
 .playlist-shell__counter-selected {
-  margin-left: 4px;
-  padding: 2px 8px;
+  min-width: 15px;
+  padding: 0 4px;
   border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  text-align: center;
 }
 
 /* Narrow windows: icons only (each button keeps its title). */
@@ -582,12 +591,6 @@ h4,
 
   .playlist-shell__tool {
     padding: 0 9px;
-  }
-}
-
-@media (max-width: 960px) {
-  .playlist-shell__counter {
-    display: none;
   }
 }
 
@@ -668,28 +671,6 @@ h4,
   height: 1px;
   margin: 4px 6px;
   background: var(--line);
-}
-
-.playlist-shell__status {
-  position: absolute;
-  left: 16px;
-  bottom: 16px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-height: 40px;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--raised);
-  box-shadow: var(--shadow-pop);
-  color: var(--text);
-  font-size: 13px;
-  pointer-events: none;
-}
-
-.playlist-shell__status span {
-  color: var(--muted);
 }
 
 /* --- Inspector (right rail) ----------------------------------------------- */
@@ -1416,16 +1397,22 @@ button.fin-summary__chip:hover,
   font-weight: 600;
 }
 
-/* The alerts: one column per part (dot · date · what), shared by every
-   row (subgrid), so the amounts line up even when a date carries its year
-   ("29 nov" over "29 abr 2027"). */
+/* The alerts: a small table, one column per part (dot · date · amount ·
+   cause) shared by every row (subgrid). Amounts end on the same edge, with
+   or without a minus; the cause takes what is left. */
 .fin-popover.fin-alerts {
-  width: min(380px, calc(100vw - 16px));
+  width: min(360px, calc(100vw - 16px));
+}
+
+/* The note starts where the rows do. */
+.fin-popover.fin-alerts .fin-popover__note {
+  max-width: none;
+  margin: 6px 10px 8px;
 }
 
 .fin-popover.fin-alerts > [role="menu"] {
   display: grid;
-  grid-template-columns: auto auto minmax(0, max-content);
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr);
   row-gap: 1px;
 }
 
@@ -1433,14 +1420,37 @@ button.fin-summary__chip:hover,
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  column-gap: 10px;
+  align-items: baseline;
+  align-content: center;
+  column-gap: 14px;
   text-align: left;
+}
+
+.fin-popover.fin-alerts .fin-popover__dot {
+  align-self: center;
+  margin-right: -4px;
 }
 
 .fin-alerts .fin-popover__date {
   min-width: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.fin-popover__day {
+  display: inline-block;
+  min-width: 2ch;
+  text-align: right;
+}
+
+.fin-popover__month {
+  display: inline-block;
+  min-width: 2.1em;
+}
+
+.fin-popover__amount {
+  font-weight: 700;
+  text-align: right;
 }
 
 /* A long name wraps under itself, inside the popover's width. */
@@ -2109,7 +2119,7 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   height: 32px;
 }
 
-/* UX-audit: C — "Comparar y pagar deudas" (UX-47): open, the rail is a
+/* UX-audit: C — "Simular" (UX-47): open, the rail is a
    column BESIDE the stage that pushes the canvas (the renderer's
    ResizeObserver follows; overlays stay aligned, they live in the stage);
    on phones it covers the stage instead. Its title and sections are
@@ -2183,14 +2193,6 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   line-height: 1.2;
 }
 
-.fin-side--docked .fin-section__toggle {
-  padding: 0 12px;
-}
-
-.fin-side--docked .fin-section__body {
-  padding: 2px 12px 16px;
-}
-
 .fin-section__heading {
   display: flex;
   flex: 1 1 auto;
@@ -2218,11 +2220,19 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   border-bottom: 1px solid var(--line);
 }
 
+/* One 18 px gutter for the whole rail (title, sections, tables, buttons).
+   The caret sits at the right, centred under the rail's close; the toggle's
+   ::after makes the whole row clickable, count and badge included. */
 .fin-section__header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-right: 16px;
+  padding-right: 42px;
+}
+
+.fin-section__header:hover {
+  background: var(--hover);
 }
 
 .fin-section__toggle {
@@ -2230,8 +2240,8 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 44px;
-  padding: 0 18px;
+  height: 48px;
+  padding: 0 0 0 18px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -2241,14 +2251,39 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   cursor: pointer;
 }
 
-.fin-section__toggle:hover {
-  background: var(--hover);
+.fin-section__toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* The ring goes around the whole row, as the hover does. */
+.fin-section__toggle:focus-visible {
+  outline: none;
+}
+
+.fin-section__toggle:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .fin-section__caret {
-  width: 10px;
-  color: var(--subtle);
-  font-size: 10px;
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: rotate(-90deg);
+}
+
+.fin-section[data-open="true"] .fin-section__caret {
+  transform: none;
 }
 
 .fin-section__count {
@@ -2267,9 +2302,32 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   font-weight: 600;
 }
 
+.fin-section__badge[data-tone="trial"] {
+  background: var(--trial-soft);
+  color: var(--trial-text);
+}
+
+/* Its blocks are 12 px apart; none brings its own outer margin. */
 .fin-section__body {
-  padding: 2px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 18px 20px;
   overflow-x: auto;
+}
+
+.fin-section .fin-section__body > * {
+  flex: none;
+  margin: 0;
+}
+
+/* Tables reach the gutter: text and figures end where the hairlines do. */
+.fin-section__body .fin-table tr > :first-child {
+  padding-left: 0;
+}
+
+.fin-section__body .fin-table tr > :last-child {
+  padding-right: 0;
 }
 
 .fin-table {
@@ -2331,8 +2389,18 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   white-space: nowrap;
 }
 
-.fin-table td {
+/* A short remark after the name ("9 ene") never breaks in two. */
+.fin-table__note {
+  white-space: nowrap;
+}
+
+.fin-table td,
+.fin-table tbody th {
   vertical-align: top;
+}
+
+.fin-table tbody th {
+  padding: 7px 4px;
 }
 
 .fin-table__swatch {
@@ -2386,35 +2454,37 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
   font-weight: 400;
 }
 
+/* The rail's buttons fill the column, edge to edge with the tables: soft
+   fill, no outline (--surface-3: in dark, --surface-2 IS the rail). */
 .fin-panel__actions {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
 }
 
 .fin-panel__button {
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-full);
-  background: var(--surface);
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--surface-3);
   color: var(--text);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1.3;
   cursor: pointer;
+  transition: background 120ms ease;
 }
 
 .fin-panel__button:hover {
-  background: var(--hover);
+  background: var(--line-strong);
 }
 
 /* UX-audit: C — the rail's one primary action per section (UX-21 / UX-55 /
    UX-62), the trial comparison and today's avalanche payment. */
 .fin-panel__button--primary {
-  border-color: var(--ink);
   background: var(--ink);
   color: var(--on-ink);
-  font-weight: 600;
 }
 
 .fin-panel__button--primary:hover {
@@ -2423,22 +2493,30 @@ button.fin-summary__chip[aria-disabled="true"]:hover {
 
 .fin-debt-action {
   display: grid;
-  gap: 6px;
-  justify-items: start;
-  margin: 8px 0 12px;
+  gap: 8px;
 }
 
 .fin-debt-action .fin-panel__note {
   margin: 0;
 }
 
-.fin-scenario__compare {
-  margin-top: 10px;
+/* What is left for extra payments: the figure under the table's last
+   column, the cash it comes from below. */
+.fin-debt-total {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+}
+
+.fin-debt-total .fin-panel__muted {
+  grid-column: 1 / -1;
+  font-size: 12px;
 }
 
 .fin-scenario__select {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
   color: var(--muted);
@@ -3455,234 +3533,6 @@ kbd {
   line-height: 1;
 }
 
-/* --- Valley card ------------------------------------------------------------ */
-.fin-valley {
-  position: absolute;
-  top: calc(var(--pl-ruler-h, 38px) + var(--pl-lane-h, 0px) + 10px);
-  right: 22px;
-  z-index: 8;
-  width: 360px;
-  max-height: calc(100% - var(--pl-ruler-h, 38px) - var(--pl-lane-h, 0px) - 40px);
-  overflow-y: auto;
-  padding: 16px 16px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  background: var(--raised);
-  box-shadow: var(--shadow-pop);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.fin-valley__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.fin-valley__eyebrow {
-  margin: 0 0 2px;
-  color: var(--fin-warning-text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.fin-valley[data-state="negative"] .fin-valley__eyebrow {
-  color: var(--fin-negative-text);
-}
-
-.fin-valley__title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.fin-valley__subtitle {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.fin-valley__close {
-  width: 30px;
-  height: 30px;
-  margin: -4px -6px 0 0;
-}
-
-.fin-valley__block {
-  margin-top: 14px;
-}
-
-.fin-valley__label {
-  margin: 0 0 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.fin-valley__causes {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.fin-valley__causes li {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 10px;
-  align-items: baseline;
-  padding: 5px 8px;
-  border-radius: 8px;
-  background: var(--hover);
-  font-variant-numeric: tabular-nums;
-}
-
-.fin-valley__cause-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-
-.fin-valley__cause-date {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.fin-valley__cause-amount {
-  font-weight: 600;
-}
-
-.fin-valley__fixes {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* A fix: its title beside "Aplicar", what it does under both at the card's
-   full width (beside the button they wrapped into ragged pairs of lines). */
-.fin-valley__fix {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 10px;
-  row-gap: 2px;
-  padding: 8px 8px 10px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.fin-valley__fix-text {
-  display: contents;
-}
-
-.fin-valley__fix-text > :not(.fin-valley__fix-title) {
-  grid-column: 1 / -1;
-}
-
-.fin-valley__fix-title {
-  grid-row: 1;
-  grid-column: 1;
-}
-
-.fin-valley__apply {
-  grid-row: 1;
-  grid-column: 2;
-}
-
-.fin-valley__fix-title {
-  font-weight: 600;
-}
-
-.fin-valley__fix-outcome {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.fin-valley__fix-outcome[data-outcome="resolves"] {
-  color: var(--fin-positive);
-}
-
-.fin-valley__apply {
-  height: 32px;
-  padding: 0 14px;
-}
-
-.fin-valley__empty,
-.fin-valley__hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.fin-valley__hint {
-  margin-top: 10px;
-}
-
-/* UX-audit: C — each fix says what it costs (UX-06), the fix in view is
-   marked while its what-if is on the lane, "Dejar abierta" (UX-50). */
-.fin-valley__title:focus {
-  outline: none;
-}
-
-.fin-valley__title:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-.fin-valley__fix[data-in-view="true"] {
-  border-color: var(--accent);
-}
-
-.fin-valley__fix[data-risk="debt"] {
-  border-color: var(--fin-warning);
-}
-
-.fin-valley__fix-cost {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.fin-valley__fix-warning {
-  margin-top: 2px;
-  color: var(--fin-warning-text);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.fin-valley__effect {
-  margin: 8px 2px 0;
-}
-
-.fin-valley__keep {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 10px;
-}
-
-/* Never wider than the stage (phones). */
-.fin-valley {
-  width: min(360px, calc(100% - 16px));
-}
-
-@media (max-width: 480px) {
-  .fin-valley {
-    right: 8px;
-  }
-}
-
 /* --- Futures (branches) ------------------------------------------------------ */
 .fin-futures {
   flex: none;
@@ -4181,184 +4031,218 @@ kbd {
   white-space: nowrap;
 }
 
-/* --- Peek toast (hold Q / hold A) ------------------------------------------- */
-/* Under the money lane it describes, clear of the banners at the bottom. */
-.fin-peek {
-  position: absolute;
-  left: 50%;
-  top: calc(var(--pl-ruler-h, 38px) + var(--pl-lane-h, 0px) + 12px);
-  z-index: 12;
+/* Ctrl+F: the timeline's objects by name or amount (ObjectFinder.tsx). The
+   list scrolls, the search box stays. */
+.playlist-shell--finance .fin-finder {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border-radius: var(--radius-full);
-  background: var(--ink);
-  color: var(--on-ink);
-  box-shadow: var(--shadow-pop);
-  font-size: 13px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  pointer-events: none;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.fin-peek span {
-  opacity: 0.85;
-}
-
-/* UX-audit: announcer ----------------------------------------------------------
-   The result of a commit (ui/announcer.tsx): the peek's inverse ink pill at
-   the bottom centre of the stage, clear of the canvas' bottom scrollbar
-   like the banners (stage inset 8 px + 28 px). Never closes by itself.
-   Over the stage overlays (≤ 12), under the dialogs' overlay (20) and the
-   floating menus / help (30+). */
-.fin-toast {
-  position: fixed;
-  left: 50%;
-  /* Stage inset 8 + the 28 px navigator + 8 px of air (a sibling of the
-     shell: --pl-hbar-h does not reach it). */
-  bottom: 44px;
-  z-index: 14;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  width: max-content;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 6px 6px 6px 16px;
-  border-radius: var(--radius-l);
-  background: var(--ink);
-  color: var(--on-ink);
-  box-shadow: var(--shadow-pop);
-  font-size: 13px;
-  line-height: 1.4;
-  transform: translateX(-50%);
-}
-
-.fin-toast__text {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0 8px 0 0;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.fin-toast__undo,
-.fin-toast__close {
+.fin-finder > * {
   flex: none;
-  height: 32px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  transition: background 120ms ease;
 }
 
-.fin-toast__undo {
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.fin-toast__close {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  padding: 0;
-}
-
-.fin-toast__close svg {
-  width: 16px;
-  height: 16px;
+.fin-finder__glass {
+  flex: none;
+  width: 18px;
+  height: 18px;
   fill: none;
-  stroke: currentColor;
+  stroke: var(--accent);
   stroke-width: 1.8;
   stroke-linecap: round;
 }
 
-.fin-toast__undo:hover,
-.fin-toast__close:hover {
-  background: color-mix(in srgb, var(--on-ink) 16%, transparent);
-}
-
-/* The accent ring is too faint on the ink pill (dark theme): ring in the
-   pill's own text colour. */
-.fin-toast :focus-visible {
-  outline-color: var(--on-ink);
-}
-
-/* While a notice shows, the banners (bottom left) step above it. */
-.playlist-shell:has(~ .fin-toast) .fin-banners {
-  bottom: 112px;
-}
-
-/* --- Banners (onboarding, Rec) ------------------------------------------------ */
-.fin-banners {
-  position: absolute;
-  left: calc(var(--pl-header-w, 216px) + 16px);
-  right: 56px;
-  bottom: calc(var(--pl-hbar-h, 20px) + 8px);
-  /* Passive hints: under any panel the person opens (side panel,
-     inspector, menus), never over its controls. */
-  z-index: 5;
+.fin-finder .fin-finder__list {
+  flex: 0 1 auto;
   display: grid;
-  gap: 8px;
+  gap: 1px;
+  min-height: 0;
+  max-height: 360px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.fin-finder__icon {
+  display: grid;
+  flex: none;
+  width: 16px;
+  place-items: center;
+}
+
+/* --- Notices ----------------------------------------------------------------
+   THE way the app says something over the canvas (ui/notice.tsx): one
+   surface, one place — bottom centre of the stage, clear of the navigator
+   and of the inspector's round button — and one at a time. */
+.fin-notices {
+  position: absolute;
+  left: 64px;
+  right: 64px;
+  bottom: calc(var(--pl-hbar-h, 20px) + 8px);
+  /* Over the stage overlays (≤ 12), under the dialogs' overlay (20) and the
+     floating menus / help (30+). */
+  z-index: 14;
+  display: grid;
+  justify-items: center;
+  container: notices / inline-size;
   pointer-events: none;
 }
 
-/* Banners on the left; the tool's mode / first-selection hint (.fin-mode)
-   on the right, one row above them: the stack never lets them overlap,
-   however narrow the canvas gets. */
-.fin-banners > .fin-banner {
-  justify-self: start;
-  max-width: min(640px, calc(100% - 32px));
+/* "Copia temporal": the whole timeline framed in orange while it lasts, over
+   everything in the stage but the notice. Its corners follow the card's,
+   square where a panel is docked. */
+.fin-trial-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  border: 2px solid var(--trial);
+  border-radius: var(--radius-card);
+  pointer-events: none;
 }
 
-.fin-banner {
+.playlist-shell__side-slot:not(:empty) + .playlist-shell__stage > .fin-trial-frame {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.playlist-shell__stage:not(:last-child) > .fin-trial-frame {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.fin-notice[data-kind="trial"] {
+  border-color: var(--trial);
+}
+
+.fin-notice[data-kind="trial"] .fin-notice__text strong {
+  color: var(--trial-text);
+}
+
+/* What can wait stays under any panel the person opens. */
+.fin-notices:has(> [data-kind="review"], > [data-kind="welcome"], > [data-kind="hint"]) {
+  z-index: 5;
+}
+
+.fin-notice {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 10px 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
+  box-sizing: border-box;
+  max-width: min(640px, 100%);
+  min-height: 48px;
+  padding: 7px 8px 7px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
   background: var(--raised);
   box-shadow: var(--shadow-pop);
   color: var(--text);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.4;
   pointer-events: auto;
 }
 
-.fin-banner__text {
-  flex: 1 1 auto;
+/* Nothing to press at the end: the same air on both sides. */
+.fin-notice > .fin-notice__text:last-child {
+  padding-right: 8px;
 }
 
-.fin-banner .fin-button {
+/* The state you are in, not something to answer: the canvas under it still
+   takes the click; only its button is a target. */
+.fin-notice[data-kind="mode"],
+.fin-notice[data-kind="trial"],
+.fin-notice[data-kind="peek"] {
+  pointer-events: none;
+}
+
+.fin-notice[data-kind="mode"] .fin-button,
+.fin-notice[data-kind="trial"] .fin-button,
+.fin-notice[data-kind="peek"] .fin-button {
+  pointer-events: auto;
+}
+
+.fin-notice__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.fin-notice__text strong {
+  font-weight: 600;
+}
+
+.fin-notice[data-kind="error"] .fin-notice__text strong,
+.fin-notice[data-tone="delete"] .fin-notice__text strong {
+  color: var(--fin-negative-text);
+}
+
+.fin-notice__actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.fin-notice .fin-button {
   height: 32px;
 }
 
-/* Short windows: every pixel of the canvas counts. Tighter card gaps and
-   one-line banners (they float over the rows). */
+/* A fill that shows on the raised surface in both themes. */
+.fin-notice .fin-button:not(.fin-button--primary) {
+  background: var(--surface-3);
+}
+
+.fin-notice .fin-button:not(.fin-button--primary):hover {
+  background: var(--hover);
+}
+
+.fin-notice__close {
+  width: 32px;
+  height: 32px;
+  margin-left: -4px;
+}
+
+/* A narrow canvas (a phone, a side panel open): the text and × take the
+   first row, the buttons a second one on the right. */
+@container notices (max-width: 520px) {
+  .fin-notice:has(> .fin-notice__actions) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .fin-notice:has(> .fin-notice__actions) > .fin-notice__text {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .fin-notice > .fin-notice__actions {
+    order: 2;
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+
+  /* The gestures' list: each gesture over what it does. */
+  .fin-notice .fin-navhelp__row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+}
+
+/* Short windows: every pixel of the canvas counts. Tighter card gaps and a
+   slimmer notice (it floats over the rows). */
 @media (max-height: 819px) {
   .playlist-shell--finance {
     --gap-card: 6px;
   }
 
-  .fin-banners {
+  .fin-notices {
     bottom: calc(var(--pl-hbar-h, 20px) + 4px);
   }
 
-  .fin-banner {
-    gap: 10px;
-    padding: 6px 6px 6px 14px;
+  .fin-notice {
+    min-height: 44px;
+    padding-block: 5px;
     line-height: 1.35;
-  }
-
-  .fin-banner .fin-button {
-    height: 30px;
   }
 }
 
@@ -4745,11 +4629,11 @@ kbd {
   color: var(--muted);
 }
 
-.fin-banner--hint .fin-navhelp__title {
+.fin-notice .fin-navhelp__title {
   display: none;
 }
 
-.fin-banner--hint .fin-navhelp__row {
+.fin-notice .fin-navhelp__row {
   grid-template-columns: 170px 1fr;
 }
 
@@ -4808,11 +4692,10 @@ kbd {
     padding: 0 8px;
   }
 
-  /* Banners span the canvas but leave the inspector toggle free. */
-  .fin-banners {
+  /* The notice spans the canvas but leaves the inspector toggle free. */
+  .fin-notices {
     left: 8px;
     right: 56px;
-    max-width: none;
   }
 }
 
@@ -4845,8 +4728,8 @@ kbd {
   box-shadow: var(--shadow-card);
 }
 
-/* The stage and the panels docked beside it are ONE card (the "Comparar y
-   pagar deudas" look, for every side panel): the workspace takes the
+/* The stage and the panels docked beside it are ONE card (the "Simular"
+   rail's look, for every side panel): the workspace takes the
    radius and the shadow, the panels sit flush against the stage with a
    hairline between them, so the outer corners match the header card and
    no seam shows a rounded notch. (Headless Chromium, without a GPU, may
@@ -5023,12 +4906,6 @@ kbd {
 .fin-navctl__span:hover {
   border-color: transparent;
   background-color: var(--surface-3);
-}
-
-.fin-banner {
-  border-color: transparent;
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-pop);
 }
 
 .playlist-shell__menu,
@@ -5390,31 +5267,24 @@ kbd {
     min-height: 0;
   }
 
-  .playlist-shell--finance .fin-banners {
+  /* What can wait is a strip of its own under the canvas; the rest floats
+     over it (a tool switch does not move the layout). */
+  .playlist-shell--finance
+    .fin-notices:has(> [data-kind="review"], > [data-kind="welcome"], > [data-kind="hint"]) {
     position: relative;
     inset: auto;
     flex: none;
     order: 2;
-    max-width: none;
     padding: 4px;
-    pointer-events: auto;
   }
 
-  /* The strip is in the flow: the mode floats over the canvas above it
-     (a tool switch does not move the layout). */
-  .playlist-shell--finance .fin-banners > .fin-mode {
-    position: absolute;
-    right: 8px;
-    bottom: calc(100% + 8px);
+  .playlist-shell--finance .fin-notice {
+    min-height: 32px;
+    padding-block: 1px;
   }
 
-  .playlist-shell--finance .fin-banner {
-    padding: 2px 4px 2px 12px;
-    box-shadow: none;
-    background: var(--surface-2);
-  }
-
-  .playlist-shell--finance .fin-banner .fin-button {
+  .playlist-shell--finance .fin-notice .fin-button,
+  .playlist-shell--finance .fin-notice__close {
     height: 28px;
   }
 
@@ -5531,71 +5401,6 @@ kbd {
   white-space: nowrap;
 }
 
-/* UX-16: the mode of a tool other than Select, on the canvas, with its way
-   out; UX-45: the first-selection hint uses the same place. Bottom right
-   of the canvas, over the navigator, in the banners' stack (a row above
-   them): it never covers the clips you aim at (top) nor the banners. */
-.fin-mode {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: min(640px, 100%);
-  padding: 6px 6px 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-full);
-  background: var(--raised);
-  color: var(--text);
-  box-shadow: var(--shadow-pop);
-  font-size: 13px;
-  line-height: 1.35;
-  pointer-events: none;
-}
-
-.fin-mode__text strong {
-  font-weight: 600;
-}
-
-.fin-mode[data-tool="delete"] .fin-mode__text strong {
-  color: var(--fin-negative-text);
-}
-
-.fin-mode__exit {
-  flex: none;
-  min-height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.fin-mode__exit:hover {
-  background: var(--surface-3);
-}
-
-/* UX-28: the menu's "Ver mi año sin esto" stays until "Listo". */
-.fin-peek--locked {
-  pointer-events: auto;
-}
-
-.fin-peek__done {
-  flex: none;
-  min-height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--on-ink);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 /* UX-11 / UX-58: the day's reading is the lane's legend — "▬ Caja" (the
    thick line) and "─ Deuda" (the thin grey one), one per line. */
 .fin-readout--lane {
@@ -5646,7 +5451,7 @@ kbd {
   font-weight: 600;
 }
 
-.fin-banner--hint .fin-navhelp__body {
+.fin-notice .fin-navhelp__body {
   max-height: 40vh;
   overflow: auto;
 }
@@ -5703,13 +5508,11 @@ kbd {
   flex: none;
 }
 
-/* UX-audit: H — "Comparar y pagar deudas" (C's rail toggle, collapsed):
+/* UX-audit: H — "Simular" (C's rail toggle, collapsed):
    one line on the "Caja" title row, right-aligned and 22 px tall, so it
    ends above the day's readout (which starts 30 px under the ruler) at
    every density and never covers its date. Same button, same behaviour.
-   Its visible name is the short "Pagar deudas" (SIDE_PANEL_TAB_LABEL): the
-   full title filled the row and touched "Caja"; the short one leaves ~60 px
-   of air between them. */
+   Its short name leaves air between it and "Caja". */
 .playlist-shell--finance .fin-side--collapsed {
   top: calc(var(--pl-ruler-h, 38px) + 5px);
   left: calc(var(--pl-header-w, 216px) - 8px);
@@ -5860,7 +5663,7 @@ kbd {
    MovementCaptureDialog.tsx / MovementsPanel.tsx. Secondary controls in
    the header (soft fills): "Nuevo" stays the one primary action. */
 .fin-record {
-  padding: 0 12px;
+  padding: 0 11px 0 9px;
 }
 
 /* "Registrar gasto · este mes $1,000" (the panel folded): the month's
@@ -7770,13 +7573,13 @@ input[type="number"]::-webkit-outer-spin-button {
 .fin-summary .playlist-shell__tool,
 .fin-summary .playlist-shell__tool[data-active="true"] {
   justify-content: center;
-  width: 32px;
+  width: 28px;
   padding: 0;
 }
 
 .fin-summary .playlist-shell__tool-icon {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 /* The magnet: one more icon of the tool group (its mode is in the
@@ -7802,7 +7605,18 @@ input[type="number"]::-webkit-outer-spin-button {
   width: auto;
   min-width: 0;
   max-width: none;
-  padding: 0 6px 0 30px;
+  padding: 0 4px 0 25px;
+}
+
+/* The bar clips what leaves its height: the focus ring goes inside. */
+.fin-summary .playlist-shell__snap-field .playlist-shell__snap-select.fin-select:is(:focus, :focus-visible) {
+  outline-offset: -2px;
+}
+
+.fin-summary .playlist-shell__snap-icon {
+  left: 5px;
+  width: 16px;
+  height: 16px;
 }
 
 .fin-summary .playlist-shell__snap-select .fin-select__value {
@@ -7860,50 +7674,51 @@ input[type="number"]::-webkit-outer-spin-button {
 .fin-readout.fin-readout--header {
   display: flex;
   flex: none;
-  align-items: stretch;
+  align-items: center;
   gap: 0;
-  height: 50px;
   margin-left: 0;
   padding: 0;
   /* A filled box like its neighbours (Liquidez hoy, Más cifras): no
-     outline of its own; the line between its two cells stays. */
-  border: 1px solid transparent;
-  border-radius: 12px;
+     outline of its own; the line between its cells stays. */
+  border: 0;
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
 }
 
-/* The date as a small calendar: weekday and year over the day. */
+/* The date on one line: "mar 29 dic 2026", the day in the text colour. */
 .fin-readout--header .fin-readout__date {
-  display: grid;
-  grid-template-areas:
-    "weekday year"
-    "day day";
-  align-content: center;
-  justify-content: start;
-  column-gap: 4px;
-  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 10px 0 12px;
   color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.fin-readout--header .fin-readout__weekday {
-  grid-area: weekday;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.fin-readout--header .fin-readout__year {
-  grid-area: year;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .fin-readout--header .fin-readout__day {
-  grid-area: day;
   color: var(--text);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
+}
+
+/* Weekday, day and year each keep the room of their widest text ("dom",
+   "30 may"), so no day moves the year or what follows. */
+.fin-readout--header .fin-readout__weekday {
+  flex: none;
+  width: 26px;
+}
+
+.fin-readout--header .fin-readout__day {
+  flex: none;
+  width: 44px;
+  text-align: right;
+}
+
+.fin-readout--header .fin-readout__year {
+  flex: none;
+  width: 32px;
 }
 
 /* The pointer's day (hovering the timeline), not the red line's. */
@@ -7911,44 +7726,34 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--accent);
 }
 
+/* Each figure on one line: its line's swatch, its name, its value. */
 .fin-readout--header .fin-readout__cell {
-  display: grid;
-  /* A figure wider than "— DEUDA" gives its extra room to the label's
-     column, so the label stays beside its swatch. */
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "swatch label"
-    "value value";
-  align-content: center;
-  justify-content: start;
-  column-gap: 6px;
-  row-gap: 1px;
-  padding: 0 14px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 0 4px 0 12px;
   border-left: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.fin-readout--header .fin-readout__swatch {
-  grid-area: swatch;
+/* Each cell keeps one width for every day: its longest label ("Tenías",
+   "Hasta hoy") plus the longest figure of the whole plan (figureRoom in
+   PlayheadReadout.tsx, in digits). The cell takes the figures' type so its
+   "ch" is a digit of theirs. */
+.fin-readout--header .fin-readout__cell:has(.fin-readout__cash) {
+  min-width: calc(72px + var(--cash-ch, 8) * 1ch);
 }
 
-.fin-readout--header .fin-readout__cell:nth-child(n) .fin-readout__label {
-  display: inline;
-  grid-area: label;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+.fin-readout--header .fin-readout__cell:has(.fin-readout__debt) {
+  min-width: calc(76px + var(--debt-ch, 8) * 1ch);
 }
 
 .fin-readout--header .fin-readout__cash,
 .fin-readout--header .fin-readout__debt {
-  grid-area: value;
   color: var(--text);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
 }
 
 .fin-readout--header[data-state="low"] .fin-readout__cash {
@@ -7969,15 +7774,12 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--fin-negative-text);
 }
 
-/* "Pagar deudas" (the debts rail's toggle) as a header button, beside
+/* "Simular" (the rail's toggle) as a header button, beside
    "Registrar gasto"; open, it says so in the accent. */
 .playlist-shell--finance .fin-summary .fin-side__tab.fin-side__tab--header {
-  height: 36px;
-  min-height: 36px;
-  padding: 0 14px 0 12px;
+  padding: 0 11px 0 9px;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
   background: var(--surface-2);
   color: var(--text);
   font-size: 13px;
@@ -8011,62 +7813,70 @@ input[type="number"]::-webkit-outer-spin-button {
   line-height: 1;
 }
 
-/* The header is one row: as it narrows, these give way in steps so the
-   tools keep their room (the verdict is never clipped). The reading drops
-   its date first (the ruler names the marked / hovered day), "Registrar
-   gasto" its month figure; then "Pagar deudas" keeps its icon, then
-   "Registrar gasto" too and the figures tighten; on a phone the reading
-   gives way (the verdict stays). Icon-only buttons keep their names as
-   their accessible names and tooltips. */
-@media (max-width: 2099px) {
-  .playlist-shell--finance .fin-summary {
-    column-gap: 10px;
-  }
-
+/* The header is one row: as it narrows, these give way in steps, each one
+   just before the row stops fitting at its fullest (alerts on, the
+   movements panel folded), so Liquidez hoy and the tools always keep their
+   room. In order: the month figure of "Registrar gasto"; the reading's
+   weekday and year (the day stays); the wordmark and the word "alertas";
+   the word "Simular", then those of "Registrar gasto"; the debt
+   (it is in "Más cifras"). On a phone the whole reading gives way.
+   Icon-only buttons keep their names as accessible names and tooltips. */
+@media (max-width: 1969px) {
   .playlist-shell--finance .fin-summary .fin-record__month {
     display: none;
   }
-
-  .fin-readout--header .fin-readout__cell {
-    padding: 0 12px;
-  }
-
-  .fin-readout--header .fin-readout__cash,
-  .fin-readout--header .fin-readout__debt {
-    font-size: 17px;
-  }
 }
 
-/* The day in the label: only where the date block is hidden (below). */
-.fin-readout__label-day {
-  display: none;
-}
-
-.fin-readout[data-source="hover"] .fin-readout__label-day {
-  color: var(--accent);
-}
-
-@media (max-width: 1669px) {
-  .fin-readout--header .fin-readout__date {
+/* Another future open: its name takes the room of the month figure and of
+   the weekday and year. */
+@media (max-width: 2099px) {
+  .playlist-shell--finance
+    .fin-summary:has(.fin-futures__trigger:not([data-quiet="true"]))
+    :is(.fin-record__month, .fin-readout__weekday, .fin-readout__year) {
     display: none;
   }
+}
 
-  /* " · 31 MAR" is the widest day: every day keeps that room, so moving
-     the pointer never shifts what follows the reading. */
-  .fin-readout--header .fin-readout__label-day {
-    display: inline-block;
-    min-width: 5.1em;
-    white-space: pre;
-  }
-
-  .fin-readout--header .fin-readout__date + .fin-readout__cell {
-    border-left: 0;
+/* …and with alerts on and the panel folded too, the name itself gives way
+   (icon and count stay; the strip under the header says it in full). */
+@media (max-width: 1899px) {
+  .playlist-shell--finance
+    .fin-summary:has(.fin-summary__chip:not([data-state="ok"])):has(.fin-record)
+    .fin-futures__trigger
+    .fin-futures__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
-@media (max-width: 1529px) {
+@media (max-width: 1829px) {
+  .fin-readout--header .fin-readout__weekday,
+  .fin-readout--header .fin-readout__year {
+    display: none;
+  }
+}
+
+@media (max-width: 1809px) {
+  .playlist-shell--finance .fin-summary .fin-summary__wordmark,
+  .playlist-shell--finance .fin-summary .fin-summary__chip-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1699px) {
   .playlist-shell--finance .fin-summary .fin-side__tab.fin-side__tab--header {
-    width: var(--header-control-h, 40px);
+    width: var(--header-control-h);
     padding: 0;
     justify-content: center;
   }
@@ -8082,10 +7892,11 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-@media (max-width: 1429px) {
+@media (max-width: 1499px) {
   .playlist-shell--finance .fin-summary .fin-record {
-    width: var(--header-control-h, 40px);
+    width: var(--header-control-h);
     padding: 0;
+    justify-content: center;
   }
 
   .playlist-shell--finance .fin-summary .fin-record__words {
@@ -8099,19 +7910,8 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-@media (max-width: 1309px) {
-  .fin-readout--header .fin-readout__cell {
-    padding: 0 9px;
-  }
-
-  .fin-readout--header .fin-readout__cash,
-  .fin-readout--header .fin-readout__debt {
-    font-size: 15px;
-  }
-}
-
 /* Narrow windows: the cash alone (the debt is in "Más cifras"). */
-@media (max-width: 1109px) {
+@media (max-width: 1339px) {
   .fin-readout--header .fin-readout__cell:has(.fin-readout__debt) {
     display: none;
   }
@@ -8123,12 +7923,10 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* The reading never changes size as the day (or the pointer) moves: each
-   figure keeps room for its largest usual value (tabular digits: every
-   digit the same width) and the date its longest form, so the header
-   around it never shifts. A figure past that room (millions) grows. */
-.fin-readout .fin-readout__cash,
-.fin-readout .fin-readout__debt {
+/* Outside the header (its cells keep their own room, above): each figure
+   keeps room for its largest usual value and the date its longest form. */
+.fin-readout:not(.fin-readout--header) .fin-readout__cash,
+.fin-readout:not(.fin-readout--header) .fin-readout__debt {
   display: inline-block;
   min-width: 8ch;
   font-variant-numeric: tabular-nums;
@@ -8138,19 +7936,6 @@ input[type="number"]::-webkit-outer-spin-button {
 .fin-readout:not(.fin-readout--header) .fin-readout__date {
   display: inline-block;
   min-width: 15ch;
-}
-
-/* The header's small calendar (≥ 2000 px): "30 sep" its widest day. */
-.fin-readout--header .fin-readout__date {
-  width: 78px;
-  box-sizing: border-box;
-}
-
-@media (max-width: 1309px) {
-  .fin-readout .fin-readout__cash,
-  .fin-readout .fin-readout__debt {
-    min-width: 8ch;
-  }
 }
 
 /* ==========================================================================
@@ -8177,10 +7962,10 @@ input[type="number"]::-webkit-outer-spin-button {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: min(36px, calc(var(--pl-ruler-h, 52px) - 12px));
+  height: min(36px, calc(var(--pl-ruler-h, 52px) - 5px));
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--muted);
   font: inherit;
@@ -8250,14 +8035,80 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 /* ==========================================================================
-   Header — one size: every control is 40 px tall with the same 12 px
-   corner (cards and buttons alike; the icon buttons are 40 px squares).
-   The two "figures" (the day's reading, Liquidez hoy) share one type: a
-   small label over a 17 px bold value. Later than the rules it evens out.
+   Header — one size, one line: every control is 30 px tall with the same
+   9 px corner (cards and buttons alike; the icon buttons are 30 px squares
+   around an 18 px icon). A figure reads across, never stacked: its small
+   label, then its 15 px bold value on the same baseline — the row spends
+   the width it has, not height. Fingers and phones keep 40 px targets.
+   Later than the rules it evens out.
    ========================================================================== */
 .playlist-shell--finance .fin-summary {
-  --header-control-h: 40px;
-  --header-control-r: 12px;
+  --header-control-h: 30px;
+  --header-control-r: 9px;
+}
+
+@media (pointer: coarse), (max-width: 720px) and (min-height: 501px) {
+  .playlist-shell--finance .fin-summary {
+    --header-control-h: 40px;
+    --header-control-r: 12px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .playlist-shell--finance .fin-summary {
+    min-height: calc(var(--header-control-h) + 10px);
+  }
+
+  /* The row's own 2 px above and below (room for the focus ring) go on top
+     of the control: useOverflowKeys hides what does not fit in this box. */
+  .playlist-shell--finance .fin-summary .fin-summary__metrics {
+    height: calc(var(--header-control-h) + 4px);
+  }
+
+  .playlist-shell--finance .fin-summary .fin-verdict__main {
+    height: var(--header-control-h);
+  }
+}
+
+/* The narrowest two-row headers: short words, so the first row stays one. */
+@media (min-width: 721px) and (max-width: 839.98px) {
+  .playlist-shell--finance .fin-summary .fin-plan__label,
+  .playlist-shell--finance .fin-summary .fin-summary__more-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Two rows (721–1199 px): each as tall as its controls need. */
+@media (min-width: 721px) and (max-width: 1199.98px) and (min-height: 501px) {
+  .playlist-shell--finance .fin-summary {
+    column-gap: 10px;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+
+  .playlist-shell--finance .fin-summary .fin-summary__metrics {
+    height: calc(var(--header-control-h) + 4px);
+  }
+
+  .playlist-shell--finance .fin-summary .fin-verdict__main {
+    height: var(--header-control-h);
+  }
+
+  .playlist-shell--finance .fin-summary > .playlist-shell__bar,
+  .playlist-shell--finance .fin-summary .fin-summary__actions {
+    height: calc(var(--header-control-h) + 6px);
+    padding-block: 4px 2px;
+  }
+}
+
+.playlist-shell--finance .fin-summary .fin-summary__brand {
+  height: 20px;
 }
 
 .playlist-shell--finance .fin-summary .fin-plan__trigger,
@@ -8296,7 +8147,21 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--accent);
 }
 
-/* Futures: a 40 px square only while it is the icon alone (the main plan,
+/* Same weight for every icon: 18 px, little air around it. The chevrons
+   and the "+" / pencil that go with words keep their own size. */
+.playlist-shell--finance .fin-summary .fin-summary__actions .fin-icon-button svg,
+.playlist-shell--finance .fin-summary .fin-side__tab--header svg,
+.playlist-shell--finance .fin-summary .fin-record svg,
+.playlist-shell--finance .fin-summary .fin-futures__trigger svg {
+  width: 18px;
+  height: 18px;
+}
+
+.playlist-shell--finance .fin-summary .fin-new__trigger {
+  padding: 0 11px 0 9px;
+}
+
+/* Futures: a square only while it is the icon alone (the main plan,
    no other future). With more futures it says where you are — the icon,
    the active future's name (cut with "…") and how many there are — at its
    own width: squeezed into the square, the name vanished and the count
@@ -8304,8 +8169,8 @@ input[type="number"]::-webkit-outer-spin-button {
 .playlist-shell--finance .fin-summary .fin-futures__trigger:not([data-quiet="true"]) {
   width: auto;
   max-width: 220px;
-  padding: 0 9px 0 12px;
-  gap: 8px;
+  padding: 0 6px 0 8px;
+  gap: 6px;
 }
 
 .playlist-shell--finance .fin-summary .fin-futures__name {
@@ -8316,10 +8181,10 @@ input[type="number"]::-webkit-outer-spin-button {
 .playlist-shell--finance .fin-summary .fin-futures__count {
   flex: none;
   box-sizing: border-box;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 7px;
-  line-height: 22px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  line-height: 20px;
 }
 
 /* Narrow headers: the name gives way (it stays the accessible name, and
@@ -8327,7 +8192,7 @@ input[type="number"]::-webkit-outer-spin-button {
    own room, never a cramped square. */
 @media (max-width: 1429.98px) {
   .playlist-shell--finance .fin-summary .fin-futures__trigger:not([data-quiet="true"]) {
-    padding: 0 9px 0 11px;
+    padding: 0 6px 0 7px;
   }
 
   .playlist-shell--finance .fin-summary .fin-futures__trigger:not([data-quiet="true"]) .fin-futures__name {
@@ -8341,15 +8206,15 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* The tools: the group 40 px, its buttons centred in it. */
+/* The tools: their buttons centred in the group, 2 px inside it. */
 .playlist-shell--finance .fin-summary .playlist-shell__segmented {
   align-items: center;
-  padding-block: 0;
+  padding: 0 2px;
 }
 
 .playlist-shell--finance .fin-summary .playlist-shell__tool {
-  height: 32px;
-  border-radius: 8px;
+  height: calc(var(--header-control-h) - 4px);
+  border-radius: calc(var(--header-control-r) - 2px);
 }
 
 .playlist-shell--finance .fin-summary .playlist-shell__snap-field {
@@ -8367,51 +8232,46 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__metric {
-  justify-content: center;
-  gap: 0;
-  padding: 0 14px;
+  flex-direction: row;
+  align-items: baseline;
+  align-content: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 10px 0 12px;
 }
 
-.playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__label {
+.playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__label,
+.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__cell:nth-child(n) .fin-readout__label {
+  display: inline;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  line-height: 13px;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: var(--header-control-h);
+  text-transform: none;
 }
 
-.playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__input {
-  height: 21px;
-  font-size: 17px;
+.playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__input,
+.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__cash,
+.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__debt {
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 
-.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__cash,
-.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__debt {
-  font-size: 17px;
-  /* Liquidez hoy's field is 24 px tall (its target size): the same line
-     box puts both figures, and both labels, on one baseline. */
-  line-height: 24px;
-}
+/* Phones: the row is 40 px tall and narrow, so its one figure stacks. */
+@media (max-width: 480px) and (min-height: 501px) {
+  .playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__metric {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+  }
 
-.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__cell:nth-child(n) .fin-readout__label {
-  line-height: 13px;
-}
-
-.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__cell {
-  row-gap: 0;
-}
-
-.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__date {
-  line-height: 13px;
-}
-
-.playlist-shell--finance .fin-summary .fin-readout--header .fin-readout__day {
-  font-size: 14px;
-  line-height: 18px;
+  .playlist-shell--finance .fin-summary .fin-summary__start .fin-summary__label {
+    line-height: 14px;
+  }
 }
 
 /* The corner cell: the pad, then "Restaurar" (↺) on its right. */
@@ -8423,11 +8283,11 @@ input[type="number"]::-webkit-outer-spin-button {
 .fin-zoompad__reset {
   display: grid;
   place-items: center;
-  width: min(36px, calc(var(--pl-ruler-h, 52px) - 12px));
-  height: min(36px, calc(var(--pl-ruler-h, 52px) - 12px));
+  width: 26px;
+  height: min(36px, calc(var(--pl-ruler-h, 52px) - 5px));
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
   cursor: pointer;
@@ -8471,7 +8331,7 @@ input[type="number"]::-webkit-outer-spin-button {
   justify-content: center;
   gap: 6px;
   width: var(--pl-header-w, 216px);
-  height: var(--pl-lane-h, 80px);
+  height: var(--pl-lane-h, 40px);
   padding: 0 12px 0 16px;
   box-sizing: border-box;
   pointer-events: none;
@@ -8524,6 +8384,43 @@ input[type="number"]::-webkit-outer-spin-button {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* The narrow column (shell-metrics HEADER_COLUMN "controls"): buttons only,
+   on one grid of three 32 px columns — the pad takes two, "Restaurar" the
+   third, and the lane's three buttons sit under them. What the pad reads
+   (span, height) stays in its name for screen readers. */
+.playlist-shell[data-header="controls"] .fin-zoompad-cell {
+  grid-template-columns: 68px 32px;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.playlist-shell[data-header="controls"] .fin-zoompad {
+  justify-content: center;
+  padding: 0;
+}
+
+.playlist-shell[data-header="controls"] .fin-zoompad__read {
+  display: none;
+}
+
+.playlist-shell[data-header="controls"] .fin-zoompad__reset {
+  width: 32px;
+}
+
+.playlist-shell[data-header="controls"] .fin-lanecell {
+  padding: 0 8px;
+}
+
+.playlist-shell[data-header="controls"] .fin-lanecell__actions {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.playlist-shell[data-header="controls"] .fin-lanecell__button svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* --- Item icons (icons.ts) ---------------------------------------------------
@@ -8720,13 +8617,15 @@ input[type="number"]::-webkit-outer-spin-button {
    (the canvas keeps that corner clear: CHART_GEAR_CORNER). */
 .fin-chart-gear {
   position: absolute;
-  top: calc(var(--pl-ruler-h, 52px) + 6px);
+  --gear-size: 26px;
+  /* Centred in the lane, whatever its height. */
+  top: calc(var(--pl-ruler-h, 52px) + (var(--pl-lane-h, 40px) - var(--gear-size)) / 2);
   left: calc(var(--pl-header-w, 216px) + 6px);
   z-index: 7;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--gear-size);
+  height: var(--gear-size);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -8947,8 +8846,7 @@ input[type="number"]::-webkit-outer-spin-button {
 
 @media (pointer: coarse) {
   .fin-chart-gear {
-    width: 36px;
-    height: 36px;
+    --gear-size: 36px;
   }
 
   .fin-swatch {
@@ -9297,7 +9195,7 @@ input[type="number"]::-webkit-outer-spin-button {
   .playlist-shell--finance .fin-summary {
     display: grid;
     grid-template-columns:
-      auto auto minmax(0, 1fr) repeat(4, var(--header-control-h, 40px));
+      auto auto minmax(0, 1fr) repeat(4, var(--header-control-h));
     grid-template-areas:
       "brand verdict . more more more new"
       "metrics metrics metrics record debts search futures"
@@ -9379,12 +9277,12 @@ input[type="number"]::-webkit-outer-spin-button {
     white-space: nowrap;
   }
 
-  /* Each panel button and "Nuevo" fill their 40 px column exactly. */
+  /* Each panel button and "Nuevo" fill their column exactly. */
   .playlist-shell--finance .fin-summary .fin-summary__actions .fin-button,
   .playlist-shell--finance .fin-summary .fin-summary__actions .fin-icon-button,
   .playlist-shell--finance .fin-summary .fin-futures__trigger,
   .playlist-shell--finance .fin-summary .fin-new__trigger {
-    width: var(--header-control-h, 40px);
+    width: var(--header-control-h);
     min-width: 0;
     padding: 0;
     justify-content: center;
@@ -9399,52 +9297,6 @@ input[type="number"]::-webkit-outer-spin-button {
   .playlist-shell--finance .fin-summary .playlist-shell__segmented {
     flex: 1 1 auto;
     justify-content: space-between;
-  }
-}
-
-/* ==========================================================================
-   Banners in a narrow canvas (a phone, a side panel open): the text takes
-   the first row (beside the × when there is one), the buttons a second row
-   on the right — as the dialogs' footers. Beside the buttons the text wrapped
-   one or two words per line.
-   ========================================================================== */
-.fin-banners {
-  container: banners / inline-size;
-}
-
-@container banners (max-width: 520px) {
-  .fin-banner {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-
-  .fin-banner > .fin-banner__text {
-    order: 0;
-    flex: 1 1 calc(100% - 48px);
-    min-width: 0;
-  }
-
-  .fin-banner:not(:has(> .fin-icon-button)) > .fin-banner__text {
-    flex-basis: 100%;
-  }
-
-  .fin-banner > .fin-icon-button {
-    order: 1;
-    align-self: flex-start;
-  }
-
-  .fin-banner > .fin-button {
-    order: 2;
-  }
-
-  .fin-banner > .fin-button:first-of-type {
-    margin-left: auto;
-  }
-
-  /* The navigation help: each gesture over what it does. */
-  .fin-banner--hint .fin-navhelp__row {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 0;
   }
 }
 

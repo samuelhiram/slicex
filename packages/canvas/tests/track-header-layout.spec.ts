@@ -1,5 +1,6 @@
 // Row header layout by row height (presentation.ts buildTrackRow): the
 // toggles never cover the subtitle, whatever height the row is resized to.
+import { Container, Graphics, type Text } from "pixi.js";
 import { describe, expect, it } from "vitest";
 import {
   createDemoPlaylistState,
@@ -7,9 +8,12 @@ import {
   DEFAULT_PLAYLIST_METRICS,
   TRACK_HEADER_COMPACT_MIN_HEIGHT,
   TRACK_HEADER_FULL_MIN_HEIGHT,
+  trackHeaderControlsWidth,
+  type PlaylistCore,
   type PlaylistState,
 } from "../src/playlist-core";
 import { hitTestPlaylist } from "../src/playlist-interaction";
+import { drawTrackRows } from "../src/playlist-renderer-pixi/layers/track-rows";
 
 const M = DEFAULT_PLAYLIST_METRICS;
 const SUBTITLE_TOP = 28;
@@ -74,5 +78,76 @@ describe("row header layout follows the row height", () => {
     const b = row.buttons.mute;
     const hit = hitTestPlaylist(core.getPresentation(), { x: b.x + b.width / 2, y: b.y + b.height / 2 }, M);
     expect(hit.kind).toBe("track-mute-button");
+  });
+});
+
+describe("controls-only header (metrics.trackHeaderControlsOnly)", () => {
+  const metrics = { ...M, trackHeaderControlsOnly: true, trackHeaderWidth: trackHeaderControlsWidth(M) };
+  function scene(height: number, scrollX = 0, start = 0) {
+    const base = createDemoPlaylistState();
+    const state: PlaylistState = {
+      ...base,
+      tracks: [
+        { id: "t0", label: "Aguinaldo", color: "#888888", height },
+        { id: "t1", label: "Luz", color: "#888888", height },
+      ],
+      clips: [{ ...base.clips[0]!, id: "c0", trackId: "t0", start, duration: 4 }],
+      viewport: { ...base.viewport, scrollX, scrollY: 0, width: 1200, height: 700 },
+    };
+    return createPlaylistCore(state, { metrics });
+  }
+  const texts = (core: PlaylistCore) => {
+    const layer = new Container();
+    drawTrackRows(new Graphics(), layer, core.getPresentation());
+    return layer.children.map((child) => (child as Text).text);
+  };
+
+  it("the four controls fit the column and the row at any height, each hit where it is drawn", () => {
+    for (let height = 38; height <= 120; height += 1) {
+      const core = scene(height);
+      const presentation = core.getPresentation();
+      const row = presentation.trackRows[0]!;
+      expect(row.headerLayout).toBe("controls");
+      const rects = [row.buttons.mute, row.buttons.lock, row.buttons.solo, row.reorderHandleRect];
+      const kinds = ["track-mute-button", "track-lock-button", "track-solo-button", "track-reorder-handle"];
+      rects.forEach((rect, i) => {
+        if (i > 0) expect(rect.x).toBeGreaterThanOrEqual(rects[i - 1]!.x + rects[i - 1]!.width + 4);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(metrics.trackHeaderWidth - 4);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(row.rowRect.y + height - metrics.trackResizeHandleSize);
+        const at = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        expect(hitTestPlaylist(presentation, at, metrics, { trackButtonSlop: 4 }).kind).toBe(kinds[i]);
+      });
+    }
+  });
+
+  it("every row draws the same controls at rest as when hovered", () => {
+    const drawn = (hover: boolean) => {
+      const core = scene(84);
+      if (hover) core.setHover({ kind: "track", trackId: "t0" });
+      const graphics = new Graphics();
+      const strokes = graphics.context.instructions;
+      drawTrackRows(graphics, new Container(), core.getPresentation());
+      return strokes.length;
+    };
+    expect(drawn(false)).toBeGreaterThan(0);
+    expect(drawn(true)).toBe(drawn(false));
+  });
+
+  it("no names; hovering a row says its name only while none of its cards is on screen", () => {
+    const core = scene(84);
+    expect(texts(core)).toEqual([]);
+    core.setHover({ kind: "track", trackId: "t0" });
+    expect(texts(core)).toEqual([]);
+    core.setHover({ kind: "track", trackId: "t1" });
+    expect(texts(core)).toEqual(["Luz"]);
+    // Its card scrolled out to the left: the row says who it is.
+    const away = scene(84, 2000);
+    away.setHover({ kind: "track", trackId: "t0" });
+    expect(texts(away)).toEqual(["Aguinaldo"]);
+    // Only its first pixels peek out at the right edge: same as not there.
+    const px = away.getState().viewport.pxPerBeat;
+    const peeking = scene(84, 0, (1200 - metrics.trackHeaderWidth - metrics.scrollbarSize - 10) / px);
+    peeking.setHover({ kind: "track", trackId: "t0" });
+    expect(texts(peeking)).toEqual(["Aguinaldo"]);
   });
 });

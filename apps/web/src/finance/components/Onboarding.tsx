@@ -1,5 +1,5 @@
 // "Tu año en 60 segundos": the first visit shows an example year with a
-// banner; "Empezar" asks a few things (cash today, how you get paid, the
+// notice; "Empezar" asks a few things (cash today, how you get paid, the
 // cushion you want to keep, fixed expenses, cards and loans) and, before
 // creating anything, shows the year it will build (UX-12): every object with
 // its amount and date, the Mexican year's suggestions one by one (a box and
@@ -28,6 +28,7 @@ import {
 } from "@slicex/core";
 import { formatDateShort, formatMoney, formatMoneyWhole, parseNumberInput } from "../format";
 import { cadenceText, frequencyParts, withFrequencyParts, withPaymentCount, type FrequencyUnit } from "../schedule-ui";
+import { Notice } from "../../ui/notice";
 import { useOverlay } from "../../ui/use-overlay";
 import { DateField } from "./DateField";
 import {
@@ -44,7 +45,7 @@ import {
 import { SchedulePicker } from "./SchedulePicker";
 import { Select } from "../../ui/select";
 
-export function WelcomeBanner({
+export function WelcomeNotice({
   onStart,
   onDismiss,
 }: {
@@ -52,25 +53,19 @@ export function WelcomeBanner({
   onDismiss: () => void;
 }) {
   return (
-    <section className="fin-banner" aria-label="Bienvenida">
-      <div className="fin-banner__text">
-        <strong>Este es un año de ejemplo.</strong> ¿Armamos el tuyo? Toma 60 segundos.
-      </div>
-      <button type="button" className="fin-button fin-button--primary" onClick={onStart}>
-        Empezar
-      </button>
-      <button
-        type="button"
-        className="fin-icon-button"
-        aria-label="Seguir viendo el ejemplo"
-        title="Seguir viendo el ejemplo"
-        onClick={onDismiss}
-      >
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <path d="M5 5l10 10M15 5 5 15" />
-        </svg>
-      </button>
-    </section>
+    <Notice
+      kind="welcome"
+      label="Bienvenida"
+      onClose={onDismiss}
+      closeLabel="Seguir viendo el ejemplo"
+      actions={
+        <button type="button" className="fin-button fin-button--primary" onClick={onStart}>
+          Empezar
+        </button>
+      }
+    >
+      <strong>Este es un año de ejemplo.</strong> ¿Armamos el tuyo? Toma 60 segundos.
+    </Notice>
   );
 }
 

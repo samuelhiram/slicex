@@ -10,19 +10,28 @@
 // UX audit 2026-11-11:
 // - UX-54: two futures never share a name ("Otra versión 2"); the person can
 //   make a future the main plan or discard it in one action, each undoable.
-// - UX-21: "Probar cambios" is a TEMPORARY future (`trialOf` = where it
+// - UX-21: "Copia temporal" is a TEMPORARY future (`trialOf` = where it
 //   came from): the person edits freely, then keeps the changes (the trial
 //   takes its origin's place) or discards them (back to the origin exactly
 //   as it was — its document and its undo history).
 // - UX-20: each future's figures (horizon, lowest point, debt) are cached
 //   per document object: computed once per revision, never per frame.
+//
+// What the person registered ("Registrar") is an item of the plan while its
+// day is today (FinancialItem.recordedOn): on the timeline, edited / moved /
+// deleted / undone like any other. It is the same in every future: whatever
+// changes it in the active one is carried to the parked ones.
 import {
   applyMovementEffect,
+  carryRegistered,
+  happenedMovements,
   isEmptyMovementEffect,
+  itemOfMovement,
   movementChangeEffect,
   projectFinancialDocument,
   summarizeProjection,
   type FinancialDocument,
+  type FinancialItem,
   type FinancialProjection,
   type ISODate,
   type LedgerEntry,
@@ -31,6 +40,7 @@ import {
   type ProjectionSummary,
 } from "@slicex/core";
 import type { FinancialBridgeApi, FinancialSession } from "./bridge-api";
+import { categoryIcon } from "./icons";
 import type { FinancialTrackLayout } from "./mapping";
 import type { SavedPlan } from "./persistence";
 
@@ -44,7 +54,7 @@ export interface Branch {
   session: FinancialSession | null;
   /** Its rows and placements (the active one's is read live). */
   layout: FinancialTrackLayout | null;
-  /** A "Probar cambios" trial: the id of the future it copies (session only, not saved). */
+  /** A "Copia temporal": the id of the future it copies (session only, not saved). */
   trialOf?: string;
 }
 
@@ -70,14 +80,25 @@ export function uniqueFutureName(base: string, taken: Iterable<string>): string 
   }
 }
 
+/** What the plan says happened, as one string (excluded items left out). */
+function happenedKey(doc: FinancialDocument): string {
+  const movements = happenedMovements(doc);
+  return movements.length === 0 ? "" : JSON.stringify(movements);
+}
+
+function withoutUndefined<T extends object>(fields: T): Partial<T> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Partial<T>;
+}
+
 export class Futures {
   private readonly bridge: FinancialBridgeApi;
   private branches: Branch[];
   private activeId: string;
   private compareId: string | null;
   private ledger: LedgerEntry[];
-  // What really happened, recorded by hand (oldest first). ONE journal for
-  // every future: reality does not depend on the version of the year shown.
+  // What really happened on past days, recorded by hand (oldest first). ONE
+  // journal for every future: reality does not depend on the version of the
+  // year shown. Today's are items of the plan (see getMovements).
   private movements: Movement[];
   private version = 0;
   private counter = 0;
@@ -115,6 +136,44 @@ export class Futures {
       if (match) this.counter = Math.max(this.counter, Number(match[1]));
     }
     this.applyComparison();
+    this.seenItems = bridge.getDocument().items;
+    this.seenHappened = happenedKey(bridge.getDocument());
+    bridge.subscribe(() => this.followRegistered());
+  }
+
+  // The active plan's items as last looked at (identity: O(1) when nothing
+  // changed) and what they say happened.
+  private seenItems: FinancialDocument["items"];
+  private seenHappened: string;
+
+  /** The active future changed: the parked ones get the same registered items. */
+  private followRegistered(): void {
+    const doc = this.bridge.getDocument();
+    if (doc.items === this.seenItems) return;
+    this.seenItems = doc.items;
+    const parked = this.carryToParked(doc);
+    const key = happenedKey(doc);
+    const listed = key !== this.seenHappened;
+    this.seenHappened = key;
+    if (parked) this.applyComparison();
+    if (parked || listed) this.changed();
+  }
+
+  /**
+   * Registered items of `doc` into every parked future. One that changes
+   * drops its undo history: going back in it must not un-spend money.
+   */
+  private carryToParked(doc: FinancialDocument): boolean {
+    let changed = false;
+    const branches = this.branches.map((branch) => {
+      if (branch.id === this.activeId) return branch;
+      const next = carryRegistered(doc, branch.doc);
+      if (next === branch.doc) return branch;
+      changed = true;
+      return { ...branch, doc: next, session: null };
+    });
+    if (changed) this.branches = branches;
+    return changed;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -191,7 +250,7 @@ export class Futures {
     return branch;
   }
 
-  // --- "Probar cambios" (UX-21) ---------------------------------------------
+  // --- "Copia temporal" (UX-21) ---------------------------------------------
 
   /** The active future when it is a trial, else null. */
   activeTrial(): Branch | null {
@@ -202,7 +261,7 @@ export class Futures {
   /** Starts a trial copy of the active future (it becomes active). */
   startTrial(today: ISODate): Branch {
     const origin = this.activeBranch();
-    return this.fork(today, `Prueba sobre ${origin.name}`, origin.id);
+    return this.fork(today, "Copia temporal", origin.id);
   }
 
   /**
@@ -314,6 +373,9 @@ export class Futures {
       current.session = this.bridge.exportSession();
       current.layout = this.bridge.getTrackLayout();
     }
+    // Registered since the snapshot: it happened in that future too.
+    this.activeId = showing.id;
+    this.carryToParked(this.bridge.getDocument());
     const parked = this.branches.find((branch) => branch.id === target.id)!;
     this.bridge.setPreview(null);
     if (parked.session) this.bridge.importSession(parked.session);
@@ -457,12 +519,14 @@ export class Futures {
 
   // --- real movements ("lo que sí pasó") -------------------------------------
 
+  /** Everything recorded: past days' journal, then what is on the plan (today's). */
   getMovements(): readonly Movement[] {
-    return this.movements;
+    const onPlan = happenedMovements(this.bridge.getDocument());
+    return onPlan.length === 0 ? this.movements : [...this.movements, ...onPlan];
   }
 
   getMovement(id: string): Movement | null {
-    return this.movements.find((movement) => movement.id === id) ?? null;
+    return this.getMovements().find((movement) => movement.id === id) ?? null;
   }
 
   /**
@@ -472,9 +536,38 @@ export class Futures {
    * bridge (outside the plan's undo history, see applyReality), the parked
    * ones on their documents (their undo histories catch up when they come
    * back). Returns the effect booked (empty when nothing moved).
+   *
+   * A new one goes on the timeline as an item of the plan (one undo step),
+   * and one that is there is edited / deleted there; the journal keeps the
+   * past days' ones and what no item says (a refund on a card). null: its
+   * line is locked, nothing changed.
    */
-  commitMovement(before: Movement | null, after: Movement | null): MovementEffect {
+  commitMovement(before: Movement | null, after: Movement | null): MovementEffect | null {
     if (before === null && after === null) return movementChangeEffect(null, null);
+    const effect = movementChangeEffect(before, after);
+    const current = before === null ? null : this.bridge.getItem(before.id);
+    if (current || !this.movements.some((movement) => movement.id === before?.id)) {
+      const item = after === null ? null : itemOfMovement(after, this.bridge.getDocument().startDate);
+      if (current && item) {
+        // What the person gave the object on the timeline stays (its look, its mute).
+        const { color, icon, lockDates, enabled } = current;
+        const next = { ...item, id: current.id, ...withoutUndefined({ color, icon, lockDates, enabled }) } as FinancialItem;
+        return this.bridge.replaceItem(next) ? effect : null;
+      }
+      if (current && !this.bridge.deleteItem(current.id)) return null;
+      if (item) {
+        const icon = categoryIcon(after!.category);
+        this.bridge.addItem(icon ? { ...item, icon } : item);
+        return effect;
+      }
+      if (after === null) return effect;
+      // Off the timeline and into the journal: only the new one is left to book.
+      return this.commitToJournal(null, after, effect);
+    }
+    return this.commitToJournal(before, after, effect);
+  }
+
+  private commitToJournal(before: Movement | null, after: Movement | null, total: MovementEffect): MovementEffect {
     const effect = movementChangeEffect(before, after);
     if (!isEmptyMovementEffect(effect)) {
       this.bridge.applyReality(effect);
@@ -498,7 +591,7 @@ export class Futures {
       if (!found) this.movements = [...this.movements, after];
     }
     this.changed();
-    return effect;
+    return total;
   }
 
   /**
@@ -508,6 +601,7 @@ export class Futures {
   newMovementId(now: number = Date.now()): string {
     const base = `mov-${Math.max(0, Math.floor(now)).toString(36)}`;
     const taken = new Set(this.movements.map((movement) => movement.id));
+    for (const item of this.bridge.getDocument().items) taken.add(item.id);
     for (let n = 1; ; n += 1) {
       const id = `${base}-${n}`;
       if (!taken.has(id)) return id;

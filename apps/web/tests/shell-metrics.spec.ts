@@ -8,6 +8,7 @@ import {
   financeShellMetrics,
   NARROW_HEADER_WIDTH,
   NARROW_MAX_WIDTH,
+  type ShellDensity,
   shellDensityFor,
   shellLayoutStyle,
 } from "../src/finance/shell-metrics";
@@ -30,19 +31,23 @@ describe("shellDensityFor", () => {
   });
 });
 
+/** The column with the names (HEADER_COLUMN "names"), as before the trial. */
+const named = (density: ShellDensity, width = Number.POSITIVE_INFINITY) =>
+  financeShellMetrics(density, width, "names");
+
 describe("financeShellMetrics", () => {
-  it("only the money lane and the row height change with the density", () => {
-    const comfortable = financeShellMetrics("comfortable");
-    expect(comfortable).toEqual({ ...FINANCE_PLAYLIST_METRICS, overviewLaneHeight: 80 });
-    expect(financeShellMetrics("compact")).toEqual({
+  it("only the row height (and the money lane) change with the density", () => {
+    const comfortable = named("comfortable");
+    expect(comfortable).toEqual({ ...FINANCE_PLAYLIST_METRICS, overviewLaneHeight: 40 });
+    expect(named("compact")).toEqual({
       ...FINANCE_PLAYLIST_METRICS,
       trackHeight: 60,
-      overviewLaneHeight: 72,
+      overviewLaneHeight: 40,
     });
-    expect(financeShellMetrics("tight")).toEqual({
+    expect(named("tight")).toEqual({
       ...FINANCE_PLAYLIST_METRICS,
       trackHeight: 60,
-      overviewLaneHeight: 64,
+      overviewLaneHeight: 40,
     });
   });
 
@@ -52,31 +57,45 @@ describe("financeShellMetrics", () => {
       const metrics = financeShellMetrics(density);
       expect(metrics.trackHeight).toBeGreaterThanOrEqual(58);
       expect(metrics.trackHeight).toBeGreaterThanOrEqual(metrics.trackMinHeight);
-      // The lane cell holds the "Caja" title; the chart keeps room for its
-      // annotation pills over the curve.
-      expect(metrics.overviewLaneHeight).toBeGreaterThanOrEqual(64);
+      // A slim strip: its cell's 32 px buttons fit, and no more than that.
+      expect(metrics.overviewLaneHeight).toBeGreaterThanOrEqual(32);
+      expect(metrics.overviewLaneHeight).toBeLessThanOrEqual(40);
     }
   });
 });
 
 describe("shellLayoutStyle", () => {
   it("exposes ruler, lane and header width as CSS variables for the overlays", () => {
-    const style = shellLayoutStyle(financeShellMetrics("compact")) as Record<string, string>;
+    const style = shellLayoutStyle(named("compact")) as Record<string, string>;
     expect(style["--pl-ruler-h"]).toBe(`${FINANCE_PLAYLIST_METRICS.rulerHeight}px`);
-    expect(style["--pl-lane-h"]).toBe("72px");
+    expect(style["--pl-lane-h"]).toBe("40px");
     expect(style["--pl-header-w"]).toBe(`${FINANCE_PLAYLIST_METRICS.trackHeaderWidth}px`);
   });
 });
 
 describe("the header column on narrow windows", () => {
   it("a phone-width window narrows it (the timeline keeps room); wider ones keep 216 px", () => {
-    expect(financeShellMetrics("comfortable", 390).trackHeaderWidth).toBe(NARROW_HEADER_WIDTH);
-    expect(financeShellMetrics("comfortable", NARROW_MAX_WIDTH).trackHeaderWidth).toBe(NARROW_HEADER_WIDTH);
-    expect(financeShellMetrics("comfortable", NARROW_MAX_WIDTH + 1).trackHeaderWidth).toBe(
+    expect(named("comfortable", 390).trackHeaderWidth).toBe(NARROW_HEADER_WIDTH);
+    expect(named("comfortable", NARROW_MAX_WIDTH).trackHeaderWidth).toBe(NARROW_HEADER_WIDTH);
+    expect(named("comfortable", NARROW_MAX_WIDTH + 1).trackHeaderWidth).toBe(
       FINANCE_PLAYLIST_METRICS.trackHeaderWidth,
     );
-    expect(financeShellMetrics("comfortable").trackHeaderWidth).toBe(FINANCE_PLAYLIST_METRICS.trackHeaderWidth);
+    expect(named("comfortable").trackHeaderWidth).toBe(FINANCE_PLAYLIST_METRICS.trackHeaderWidth);
     // The overlays follow it.
-    expect((shellLayoutStyle(financeShellMetrics("tight", 390)) as Record<string, string>)["--pl-header-w"]).toBe(`${NARROW_HEADER_WIDTH}px`);
+    expect((shellLayoutStyle(named("tight", 390)) as Record<string, string>)["--pl-header-w"]).toBe(`${NARROW_HEADER_WIDTH}px`);
+  });
+});
+
+describe("the header column with controls only", () => {
+  it("is as wide as its four controls at any window width; nothing else changes", () => {
+    for (const density of ["comfortable", "compact", "tight", "short"] as const) {
+      const metrics = financeShellMetrics(density, 1440, "controls");
+      expect(metrics).toEqual({
+        ...named(density),
+        trackHeaderControlsOnly: true,
+        trackHeaderWidth: 120,
+      });
+      expect(financeShellMetrics(density, 390, "controls")).toEqual(metrics);
+    }
   });
 });

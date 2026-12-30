@@ -8,6 +8,7 @@
 // ids are byte-identical to the reference path (`expandFinancialEventsUncached`).
 import { addMonths, dayNumberFromParts, isISODate, parseISODate, toDayNumber } from "./dates";
 import {
+  isHappened,
   installmentAmount,
   installmentsPaidOf,
   isFutureInstallmentPlan,
@@ -614,7 +615,8 @@ export function expandFinancialEvents(
   let scratch: ISODate[] | undefined;
   for (let order = 0; order < items.length; order++) {
     const item = items[order]!;
-    if (item.enabled === false || !isKnownKind(item)) continue;
+    // What already happened is in today's cash / card debt: never projected.
+    if (item.enabled === false || !isKnownKind(item) || isHappened(item)) continue;
     let card: CreditCardItem | undefined;
     let cardDay: unknown = NO_CARD;
     if (item.kind === "installment-plan" && item.cardId) {

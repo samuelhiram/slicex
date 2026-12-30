@@ -548,6 +548,22 @@ export const KIND_ICON_SUGGESTIONS: Record<FinancialItemKind, readonly string[]>
   "installment-plan": ["package", "laptop", "smartphone", "tv", "calendar", "shopping-bag"],
 };
 
+const CATEGORY_ICONS: Readonly<Record<string, string>> = {
+  Mandado: "shopping-cart",
+  Comida: "utensils",
+  Gasolina: "fuel",
+  Transporte: "bus",
+  Gustito: "gift",
+  Servicios: "zap",
+  Farmacia: "pill",
+  Hogar: "house",
+};
+
+/** The icon a quick category of "Registrar" gives its object, or null (a category of the person's own). */
+export function categoryIcon(category: string | undefined): string | null {
+  return (category !== undefined && CATEGORY_ICONS[category]) || null;
+}
+
 /** Lower case, no accents: "Súper" and "super" find the same icon. */
 export function foldText(text: string): string {
   return text

@@ -56,6 +56,8 @@ export { rankDebtsByAvalanche, statementCardCommitments, suggestAvalanchePayment
 export { cloneFinancialDocument, compareProjections, summarizeProjection } from "./scenario";
 export {
   createDefaultFinancialItem,
+  isHappened,
+  isRegistered,
   itemCashDirection,
   monthlyInstallment,
   remainingInstallmentDebt,
@@ -78,18 +80,23 @@ export type { DebtPaymentSolution } from "./goalseek";
 export { explainValley, suggestValleyFixes } from "./valley";
 export {
   applyMovementEffect,
+  carryRegistered,
   compareMovementsNewestFirst,
   EMPTY_MOVEMENT_EFFECT,
   EXPENSE_CATEGORIES,
   filterMovements,
+  happenedMovements,
   INCOME_CATEGORIES,
   invertMovementEffect,
   isEmptyMovementEffect,
+  itemOfMovement,
   movementChangeEffect,
   movementEffect,
+  movementOfItem,
   movementSearchText,
   normalizeSearchText,
   quickCategories,
+  rebookHappened,
   summarizeMovements,
   totalsByCategory,
   UNCATEGORIZED,

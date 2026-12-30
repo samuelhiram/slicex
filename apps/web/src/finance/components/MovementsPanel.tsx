@@ -26,6 +26,7 @@ import { MoneySchema } from "@slicex/contracts";
 import {
   canEditOccurrences,
   filterMovements,
+  isHappened,
   occurrenceAmount,
   summarizeMovements,
   totalsByCategory,
@@ -363,7 +364,7 @@ export function MovementsPanel(props: MovementsPanelProps) {
 
   return (
     <aside id={RECORDS_PANEL_ID} className="fin-records" aria-labelledby={titleId} inert={inert}>
-      {/* The panels' one header bar (as "Comparar y pagar deudas"): the
+      {/* The panels' one header bar (as "Simular"): the
           title, the panel's action and its close; the figure goes below. */}
       <header className="fin-records__header">
         <h2 id={titleId} className="fin-records__title">
@@ -646,6 +647,8 @@ export function MovementsPanel(props: MovementsPanelProps) {
                               : ""}
                           </span>
                         </>
+                      ) : isHappened(item) ? (
+                        "Ya pasó"
                       ) : (
                         "Sin fechas por venir"
                       )}

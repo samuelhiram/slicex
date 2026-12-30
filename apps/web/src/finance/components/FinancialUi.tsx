@@ -102,30 +102,6 @@ export function jumpPlayheadToDate(
   }
 }
 
-/** Id of the valley card's title (ValleyCard renders it with tabIndex=-1). */
-export const VALLEY_TITLE_ID = "fin-valley-title";
-
-/**
- * After a jump into a valley (from the header's verdict or an alert), the
- * valley card's title takes the focus once the card has rendered (UX-26), so
- * its fixes are a couple of Tabs away. Tolerant: if no card shows up within
- * a few frames, the focus stays where it is. Click handler only.
- */
-export function focusValleyTitleSoon(frames = 8): void {
-  if (typeof window === "undefined" || typeof requestAnimationFrame !== "function") return;
-  let left = frames;
-  const tick = () => {
-    const title = document.getElementById(VALLEY_TITLE_ID);
-    if (title && title.closest("[inert]") === null) {
-      title.focus({ preventScroll: true });
-      if (document.activeElement === title) return;
-    }
-    left -= 1;
-    if (left > 0) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
 /** Collapsible section with a 1px divider header (no cards). */
 export function FinSection({
   title,
@@ -153,10 +129,10 @@ export function FinSection({
             aria-controls={open ? bodyId : undefined}
             onClick={() => setOpen((value) => !value)}
           >
-            <span className="fin-section__caret" aria-hidden="true">
-              {open ? "▾" : "▸"}
-            </span>
             <span className="fin-section__title">{title}</span>
+            <svg className="fin-section__caret" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
           </button>
         </h3>
         {aside ? <div className="fin-section__aside">{aside}</div> : null}

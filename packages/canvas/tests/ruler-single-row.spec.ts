@@ -12,6 +12,7 @@ import {
   type PlaylistTimeAxis,
 } from "../src/playlist-core";
 import { drawRulerChrome, rulerTickLabelY } from "../src/playlist-renderer-pixi/layers/ruler";
+import { drawPlayPositionRulerMarker } from "../src/playlist-renderer-pixi/layers/play-position";
 import { clearTextLayer } from "../src/playlist-renderer-pixi/text-pool";
 
 const M: PlaylistMetrics = { ...DEFAULT_PLAYLIST_METRICS, rulerHeight: 34, rulerSingleRow: true };
@@ -81,6 +82,28 @@ describe("one-row ruler", () => {
     const dic = at("dic 2026")!;
     expect(dic.x).toBeGreaterThanOrEqual(left);
     expect(dic.x).toBeLessThan(left + 16);
+  });
+
+  it("a slim ruler (25 px): the labels stay centred and the knob stays under them", () => {
+    const slim = { ...M, rulerHeight: 25 };
+    const { at, presentation } = draw(0, slim);
+    const y = rulerTickLabelY(presentation);
+    // The 15 px text line, centred to the pixel: 5 px above and below.
+    expect(y).toBe(5);
+    expect(at("nov 2026")!.y).toBe(y - 1);
+    const lines: number[] = [];
+    const graphics = {
+      moveTo: (_x: number, top: number) => (lines.push(top), graphics),
+      lineTo: (_x: number, top: number) => (lines.push(top), graphics),
+      closePath: () => graphics,
+      fill: () => graphics,
+    } as unknown as Graphics;
+    drawPlayPositionRulerMarker(graphics, {
+      metrics: slim,
+      playPosition: { isVisible: true, x: 300 },
+    } as unknown as Parameters<typeof drawPlayPositionRulerMarker>[1]);
+    expect(Math.max(...lines)).toBe(25);
+    expect(Math.min(...lines)).toBeGreaterThanOrEqual(y + 15);
   });
 
   it("without rulerSingleRow the groups keep their upper tier", () => {

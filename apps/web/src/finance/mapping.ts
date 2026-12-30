@@ -44,10 +44,10 @@ export const FINANCE_PLAYLIST_METRICS: PlaylistMetrics = {
   beatsPerBar: 7,
   minPxPerBeat: 1.5,
   // ONE-row calendar ruler (2026-11-20): "dic 2026" sticky at the left in
-  // the same row as the days (rulerSingleRow), 18 px less than the two
-  // tiers; and a header column wide enough for the item name + its yearly
+  // the same row as the days (rulerSingleRow). 25 px (2026-12-29; it was
+  // 34): the 18 px pills with ~3 px of air, centred to the pixel. And a header column wide enough for the item name + its yearly
   // impact.
-  rulerHeight: 34,
+  rulerHeight: 25,
   rulerSingleRow: true,
   trackHeaderWidth: 216,
   // 3 px of air above and below each card (2026-11-20; it was 7: rows of

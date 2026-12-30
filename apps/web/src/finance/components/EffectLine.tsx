@@ -1,5 +1,5 @@
 // What a what-if does to your cash, BEFORE you commit it — the line of the
-// "/" bar, made reusable for the editor, Rec, valley fixes and strategies:
+// "/" bar, made reusable for the editor, Rec and strategies:
 //
 //   Tu caja: mínimo −$1,292 → −$58,792 (27 nov) · al horizonte −$114,000 · entras en rojo
 //

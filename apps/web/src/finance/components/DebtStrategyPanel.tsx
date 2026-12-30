@@ -4,8 +4,9 @@
 // every minimum) towards the most expensive debt first. Balances and cash
 // come from the same projection and the same date, so they always agree.
 //
-// UX audit 2026-11-11, UX-55: the analysis becomes a decision. "Abonar $X a
-// Nu hoy" pays the most expensive debt TODAY with what is safe to spend —
+// UX audit 2026-11-11, UX-55: the analysis becomes a decision. "Simular
+// abono de $X a Nu" pays, in the "Copia temporal" (started here when none is
+// active: the real plan never changes), the most expensive debt TODAY with what is safe to spend —
 // never more than keeps your cash above your reserve for the whole horizon
 // (so it can never break the reserve) — previewed on hover / focus, applied
 // as one undo step and announced with "Deshacer". With nothing to spare, it
@@ -20,8 +21,11 @@ import {
   suggestAvalanchePayments,
   type FinancialDocument,
   type FinancialProjection,
+  type ISODate,
 } from "@slicex/core";
 import type { FinancialBridgeApi, FinancialPreview } from "../bridge-api";
+import type { Futures } from "../futures";
+import { useActiveTrial } from "../trial";
 import { formatDateShort, formatMoneyWhole, formatPercent } from "../format";
 import { KIND_COLORS } from "../labels";
 import { useAnnounce } from "../../ui/announcer";
@@ -31,6 +35,10 @@ import { FinSection, useFinancialRevision, usePlayheadDay } from "./FinancialUi"
 
 export interface DebtStrategyPanelProps {
   bridge: FinancialBridgeApi;
+  /** The plan's futures: the payment is simulated in a temporary copy. */
+  futures?: Futures | null;
+  /** Today (the copy's "fork" day). */
+  today?: ISODate;
   defaultOpen?: boolean;
 }
 
@@ -122,8 +130,11 @@ export function todayExtraPayment(doc: FinancialDocument, projection: FinancialP
 
 export function DebtStrategyPanel({
   bridge,
+  futures = null,
+  today,
   defaultOpen = true,
 }: DebtStrategyPanelProps) {
+  const inTrial = useActiveTrial(futures) !== null;
   const revision = useFinancialRevision(bridge);
   const day = usePlayheadDay(bridge);
   const announce = useAnnounce();
@@ -167,6 +178,7 @@ export function DebtStrategyPanel({
     if (!payment) return;
     setInView(false);
     bridge.setPreview(null);
+    if (futures && !futures.activeTrial()) futures.startTrial(today ?? bridge.getDocument().startDate);
     const revisionBefore = bridge.getRevision();
     inOneUndoStep(bridge.core, () => {
       bridge.setInitialCash(payment.cashAfter);
@@ -178,7 +190,7 @@ export function DebtStrategyPanel({
     if (bridge.getRevision() === revisionBefore) return;
     announce({
       message:
-        `Abonaste ${formatMoneyWhole(payment.amount)} a ${payment.name} hoy: saldo ${formatMoneyWhole(payment.balanceBefore)} → ${formatMoneyWhole(payment.balanceAfter)}` +
+        `Simulaste abonar ${formatMoneyWhole(payment.amount)} a ${payment.name} hoy: saldo ${formatMoneyWhole(payment.balanceBefore)} → ${formatMoneyWhole(payment.balanceAfter)}` +
         ` · Liquidez hoy ${formatMoneyWhole(payment.cashBefore)} → ${formatMoneyWhole(payment.cashAfter)}`,
       undo: () => bridge.core.undo(),
     });
@@ -188,7 +200,7 @@ export function DebtStrategyPanel({
 
   return (
     <FinSection
-      title="Pagar deudas (avalancha)"
+      title="Simular pagar deudas (avalancha)"
       defaultOpen={defaultOpen}
       aside={
         debts.length > 0 ? (
@@ -216,11 +228,12 @@ export function DebtStrategyPanel({
                   onBlur={() => setInView(false)}
                   onClick={pay}
                 >
-                  Abonar {formatMoneyWhole(payment.amount)} a {payment.name} hoy
+                  Simular abono de {formatMoneyWhole(payment.amount)} a {payment.name}
                 </button>
                 <p className="fin-panel__note">
                   Saldo {formatMoneyWhole(payment.balanceBefore)} → {formatMoneyWhole(payment.balanceAfter)} ·
                   sin bajar de tu reserva en todo tu horizonte.
+                  {futures && !inTrial ? " Se prueba en una copia temporal: tu plan no cambia." : null}
                 </p>
                 {inView ? (
                   <EffectLine effect={effect} reserve={bridge.getDocument().minimumCashReserve} />
@@ -274,8 +287,8 @@ export function DebtStrategyPanel({
               })}
             </tbody>
           </table>
-          <p className="fin-panel__line">
-            Disponible para extra al {formatDateShort(date)}:{" "}
+          <p className="fin-panel__line fin-debt-total">
+            <span>Disponible para extra al {formatDateShort(date)}:</span>{" "}
             <strong>{formatMoneyWhole(plan.availableForExtra)}</strong>
             <span className="fin-panel__muted">
               {" "}

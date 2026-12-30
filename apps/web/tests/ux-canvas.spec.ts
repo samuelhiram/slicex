@@ -538,13 +538,38 @@ describe("UX-16 / UX-57 / UX-60 — tools, their mode and the single-key shortcu
   it("a tool other than Select shows its mode on the canvas; Esc goes back", async () => {
     const { core, host } = await mountShell();
     act(() => core.setTool("delete"));
-    const pill = document.querySelector<HTMLElement>(".fin-mode")!;
+    const pill = document.querySelector<HTMLElement>('.fin-notice[data-kind="mode"]')!;
     expect(pill.textContent).toContain("Borrar");
     expect(pill.textContent).toContain("Esc para salir");
     act(() => host.focus());
     press(host, "Escape");
     expect(core.getState().tool).toBe("select");
-    expect(document.querySelector(".fin-mode")).toBeNull();
+    expect(document.querySelector('.fin-notice[data-kind="mode"]')).toBeNull();
+  });
+
+  it("one notice at a time: the example year, then the hints; 'Ver todo' settles both hints", async () => {
+    localStorage.removeItem("slicex.navHint");
+    const { core, host } = await mountShell();
+    const kinds = () => [...document.querySelectorAll<HTMLElement>(".fin-notice")].map((el) => el.dataset.kind);
+    const pressNotice = (name: string) => {
+      const button = [...document.querySelectorAll<HTMLButtonElement>(".fin-notice button")].find(
+        (b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+      );
+      expect(button).toBeDefined();
+      act(() => button!.click());
+    };
+    act(() => host.focus());
+    press(host, "ArrowRight", { altKey: true });
+    expect(selected(core)).toBeDefined();
+    expect(kinds()).toEqual(["welcome"]);
+    pressNotice("Seguir viendo el ejemplo");
+    expect(kinds()).toEqual(["hint"]);
+    pressNotice("Ver todo");
+    expect(document.querySelector(".fin-notice")!.textContent).toContain("Editar con la mano");
+    pressNotice("Entendido");
+    expect(kinds()).toEqual([]);
+    expect(localStorage.getItem("slicex.navHint")).toBe("1");
+    expect(localStorage.getItem("slicex.selectHint")).toBe("1");
   });
 
   it("'/' and Q do nothing from a header button; '/' works on the canvas", async () => {
@@ -554,7 +579,7 @@ describe("UX-16 / UX-57 / UX-60 — tools, their mode and the single-key shortcu
     press(headerButton, "/");
     press(headerButton, "q");
     expect(document.querySelector(".fin-command")).toBeNull();
-    expect(document.querySelector(".fin-peek")).toBeNull();
+    expect(document.querySelector('.fin-notice[data-kind="peek"]')).toBeNull();
     act(() => host.focus());
     press(host, "/");
     expect(document.querySelector(".fin-command")).not.toBeNull();
@@ -588,12 +613,12 @@ describe("UX-16 / UX-57 / UX-60 — tools, their mode and the single-key shortcu
     )!;
     const clipsBefore = core.getState().clips;
     act(() => item.click());
-    const peek = document.querySelector<HTMLElement>(".fin-peek")!;
+    const peek = document.querySelector<HTMLElement>('.fin-notice[data-kind="peek"]')!;
     expect(peek.textContent).toContain("Sin ");
     expect(core.getState().clips).toBe(clipsBefore);
     expect(core.getState().clips.find((clip) => clip.id === id)!.muted).not.toBe(true);
     const done = [...peek.querySelectorAll("button")].find((b) => b.textContent === "Listo")!;
     act(() => done.click());
-    expect(document.querySelector(".fin-peek")).toBeNull();
+    expect(document.querySelector('.fin-notice[data-kind="peek"]')).toBeNull();
   });
 });

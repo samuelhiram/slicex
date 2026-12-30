@@ -44,6 +44,7 @@ import { useAnnounce } from "../../ui/announcer";
 import { Select } from "../../ui/select";
 import { useOverlay } from "../../ui/use-overlay";
 import { DateField } from "./DateField";
+import { revealClips } from "./FinancialSummaryBar";
 import { amountTextSchema, amountValue, bindField, FieldErrorsContext, firstError } from "./form-kit";
 
 export interface MovementCaptureDialogProps {
@@ -248,6 +249,11 @@ export function MovementCaptureDialog({
     const before = movement;
     const docBefore = bridge.getDocument();
     const effect = futures.commitMovement(before, next);
+    if (effect === null) {
+      announce({ message: `${next.concept} está en una línea bloqueada: no se cambió.` });
+      onClose();
+      return;
+    }
     announce({
       message: `${editing ? "Actualizado" : "Registrado"}: ${movementHeadline(next)}. ${describeEffect(docBefore, effect)}`,
       undo: () => {
@@ -255,6 +261,8 @@ export function MovementCaptureDialog({
         if (current || before) futures.commitMovement(current, before);
       },
     });
+    // It is an object of the timeline now: in sight, selected.
+    if (bridge.getItem(next.id)) revealClips(bridge, [next.id]);
     onClose();
   });
 
@@ -262,6 +270,11 @@ export function MovementCaptureDialog({
     if (!movement) return;
     const docBefore = bridge.getDocument();
     const effect = futures.commitMovement(movement, null);
+    if (effect === null) {
+      announce({ message: `${movement.concept} está en una línea bloqueada: no se borró.` });
+      onClose();
+      return;
+    }
     announce({
       message: `Borrado: ${movementHeadline(movement)}. ${describeEffect(docBefore, effect)}`,
       undo: () => {

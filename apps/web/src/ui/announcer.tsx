@@ -8,22 +8,26 @@
 //       with its text is not announced) and visually hidden, with the last
 //       message; each message goes in a fresh node, so the same text twice
 //       is announced twice;
-//   (b) a visible notice at the bottom centre of the stage, clear of the
-//       canvas' bottom scrollbar: the text, "Deshacer" when there is an
-//       `undo`, and × ("Cerrar aviso"). It never closes by itself (WCAG 2.2.1):
-//       the next `announce` replaces it; ×, Escape (from inside it: a scoped
-//       layer of the Escape stack) or "Deshacer" close it. "Deshacer" runs
-//       `undo` and announces "Deshecho". With a `history` (the undo stack),
-//       "Deshacer" goes away as soon as that stack moves past the change it
-//       was offered for (Ctrl+Z, another edit): it would undo something else.
+//   (b) the app's one notice (ui/notice.tsx, kind "result"): the text,
+//       "Deshacer" when there is an `undo`, and × ("Cerrar aviso"). It never
+//       closes by itself (WCAG 2.2.1): the next `announce` replaces it, and so
+//       does picking a tool; ×, Escape (from inside it: a scoped layer of the
+//       Escape stack) or "Deshacer" close it. "Deshacer" runs `undo` and
+//       announces "Deshecho". With a `history` (the undo stack), "Deshacer"
+//       goes away as soon as that stack moves past the change it was offered
+//       for (Ctrl+Z, another edit): it would undo something else.
+//
+// The provider also hosts every other notice (the registry that picks which
+// one shows, the slot it shows in, and the live region they speak through).
 //
 // Performance: `announce` is stable for the provider's whole life (the
 // context value never changes, consumers never re-render because of it),
-// and the provider's state changes ONLY inside `announce` / close — never
-// per frame. Its children are passed through, so React skips them.
+// and the provider's state changes ONLY when something is said or closed —
+// never per frame. Its children are passed through, so React skips them.
 //
 // Outside a provider `useAnnounce()` is a no-op (components tested alone).
 import * as React from "react";
+import { createNoticeRegistry, Notice as NoticeSurface, NoticeHostContext, type NoticeHost } from "./notice";
 import { useEscapeLayer } from "./use-overlay";
 
 export interface Announcement {
@@ -46,8 +50,8 @@ const AnnounceContext = React.createContext<AnnounceFn>(NO_ANNOUNCE);
  *
  * @example
  * const announce = useAnnounce();
- * if (bridge.applyValleyFix(fix)) {
- *   announce({ message: "Arreglo aplicado. Sin alertas", undo: () => bridge.core.undo() });
+ * if (bridge.updateItem(item)) {
+ *   announce({ message: "Cambio aplicado", undo: () => bridge.core.undo() });
  * }
  */
 export function useAnnounce(): AnnounceFn {
@@ -61,8 +65,11 @@ export interface AnnouncerProviderProps {
    * the element the focus came from is gone (e.g. the canvas host).
    */
   fallbackFocus?: () => HTMLElement | null;
-  /** The notice is inert (not focusable, hidden from AT) — e.g. a dialog is open. */
-  inert?: boolean;
+  /**
+   * The element the app's notices render in (null until it mounts). Absent:
+   * they render in place.
+   */
+  slot?: HTMLElement | null;
   /**
    * Receives `announce` for code that sits ABOVE the provider (the shell's
    * own handlers): `announceRef.current?.({ message })`.
@@ -102,18 +109,18 @@ const INITIAL_STATE: AnnouncerState = { seq: 0, live: "", notice: null };
 
 /**
  * Hosts the app's announcements: a persistent `role="status"` region and
- * the visible notice. Mount once around the shell; read `announce` with
+ * the notices. Mount once around the shell; read `announce` with
  * `useAnnounce()`.
  *
  * @example
- * <AnnouncerProvider fallbackFocus={() => hostRef.current} inert={dialogOpen}>
+ * <AnnouncerProvider fallbackFocus={() => hostRef.current} slot={noticeSlot}>
  *   {shell}
  * </AnnouncerProvider>
  */
 export function AnnouncerProvider({
   children,
   fallbackFocus,
-  inert = false,
+  slot,
   announceRef,
   history = null,
 }: AnnouncerProviderProps) {
@@ -161,6 +168,18 @@ export function AnnouncerProvider({
   const close = React.useCallback(() => {
     setState((current) => (current.notice === null ? current : { ...current, notice: null }));
   }, []);
+
+  // What a standing notice (a tool's mode, a hint) says when it shows.
+  const say = React.useCallback((text: string) => {
+    seqRef.current += 1;
+    const seq = seqRef.current;
+    setState((current) => ({ ...current, seq, live: text }));
+  }, []);
+  const [registry] = React.useState(createNoticeRegistry);
+  const noticeHost = React.useMemo<NoticeHost>(
+    () => ({ registry, slot, say, clearResult: close }),
+    [registry, slot, say, close],
+  );
 
   const noticeRef = React.useRef<HTMLDivElement | null>(null);
   const closeRef = React.useRef<HTMLButtonElement | null>(null);
@@ -214,60 +233,48 @@ export function AnnouncerProvider({
     fallbackRef.current?.()?.focus({ preventScroll: true });
   }, [state.notice]);
 
-  const textId = React.useId();
   const notice = state.notice;
   return (
     <AnnounceContext.Provider value={announce}>
-      {children}
-      <div className="fin-sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {state.live ? <span key={state.seq}>{state.live}</span> : null}
-      </div>
-      {notice ? (
-        <div
-          ref={noticeRef}
-          className="fin-toast"
-          role="group"
-          aria-labelledby={textId}
-          inert={inert}
-          onFocus={(event) => {
-            if (!focusInsideRef.current) {
-              const from = event.relatedTarget;
-              cameFromRef.current = from instanceof Element && !noticeRef.current?.contains(from) ? from : null;
-            }
-            focusInsideRef.current = true;
-          }}
-          onBlur={(event) => {
-            // Moved to another element outside: no longer ours to bring back.
-            // (No relatedTarget: the focused button was removed, or the
-            // window lost the focus — still ours.)
-            const next = event.relatedTarget;
-            if (next instanceof Node && !noticeRef.current?.contains(next)) {
-              focusInsideRef.current = false;
-            }
-          }}
-        >
-          <p id={textId} className="fin-toast__text">
-            {notice.message}
-          </p>
-          {notice.undo ? (
-            <button type="button" className="fin-toast__undo" onClick={runUndo}>
-              {notice.undoLabel}
-            </button>
-          ) : null}
-          <button
-            ref={closeRef}
-            type="button"
-            className="fin-toast__close"
-            aria-label="Cerrar aviso"
-            title="Cerrar aviso"
-            onClick={close}
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-              <path d="M5 5l10 10M15 5 5 15" />
-            </svg>
-          </button>
+      <NoticeHostContext.Provider value={noticeHost}>
+        {children}
+        <div className="fin-sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {state.live ? <span key={state.seq}>{state.live}</span> : null}
         </div>
-      ) : null}
+        {notice ? (
+          <NoticeSurface
+            kind="result"
+            surfaceRef={noticeRef}
+            closeRef={closeRef}
+            onClose={close}
+            actions={
+              notice.undo ? (
+                <button type="button" className="fin-button" onClick={runUndo}>
+                  {notice.undoLabel}
+                </button>
+              ) : null
+            }
+            onFocus={(event) => {
+              if (!focusInsideRef.current) {
+                const from = event.relatedTarget;
+                cameFromRef.current = from instanceof Element && !noticeRef.current?.contains(from) ? from : null;
+              }
+              focusInsideRef.current = true;
+            }}
+            onBlur={(event) => {
+              // Moved to another element outside: no longer ours to bring back.
+              // (No relatedTarget: the focused button was removed, or the
+              // window lost the focus — still ours.)
+              const next = event.relatedTarget;
+              if (next instanceof Node && !noticeRef.current?.contains(next)) {
+                focusInsideRef.current = false;
+              }
+            }}
+          >
+            {notice.message}
+          </NoticeSurface>
+        ) : null}
+      </NoticeHostContext.Provider>
     </AnnounceContext.Provider>
   );
 }

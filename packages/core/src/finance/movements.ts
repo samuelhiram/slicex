@@ -15,8 +15,15 @@
 // and the journal is kept apart from the plan (one journal for every
 // alternative future of the plan).
 //
+// While its day is the plan's today, a recorded movement IS an item of the
+// plan (FinancialItem.recordedOn): it sits on the timeline like any other
+// and can be edited, moved or deleted there. `rebookHappened` keeps today's
+// figures in step with those items; when the day is left behind they move to
+// the journal (`movementOfItem`).
+//
 // Pure: no clock, no IO, no DOM. Amounts are POSITIVE magnitudes (the kind
 // decides the sign) rounded to cents.
+import { isHappened, isRegistered } from "./items";
 import { roundMoney } from "./money";
 import type { FinancialDocument, FinancialItem, ISODate } from "./types";
 
@@ -159,6 +166,131 @@ export function applyMovementEffect(doc: FinancialDocument, effect: MovementEffe
   const initialCash = effect.cash === 0 ? doc.initialCash : roundMoney(doc.initialCash + effect.cash);
   if (items === doc.items && initialCash === doc.initialCash) return doc;
   return { ...doc, initialCash, items };
+}
+
+// ---------------------------------------------------------------------------
+// Movements as items of the plan.
+
+/**
+ * The one-time item a movement is on the timeline, or null when no kind of
+ * item says it (a refund on a card). Its id is the movement's.
+ */
+export function itemOfMovement(movement: Movement, recordedOn: ISODate): FinancialItem | null {
+  if (movement.cardId !== undefined && movement.kind === "income") return null;
+  const base = {
+    id: movement.id,
+    name: movement.concept,
+    amount: movement.amount,
+    recurrence: { frequency: "once" as const, startDate: movement.date, endDate: movement.date },
+    recordedOn,
+    ...(movement.time !== undefined ? { time: movement.time } : {}),
+    ...(movement.category !== undefined ? { category: movement.category } : {}),
+    ...(movement.notes !== undefined ? { notes: movement.notes } : {}),
+  };
+  if (movement.cardId !== undefined) return { ...base, kind: "card-purchase", cardId: movement.cardId };
+  return { ...base, kind: movement.kind };
+}
+
+/** The movement an item that already happened is; null for anything still planned. */
+export function movementOfItem(item: FinancialItem): Movement | null {
+  if (!isHappened(item)) return null;
+  if (item.kind !== "income" && item.kind !== "expense" && item.kind !== "card-purchase") return null;
+  const movement: Movement = {
+    id: item.id,
+    kind: item.kind === "income" ? "income" : "expense",
+    amount: item.amount,
+    date: item.recurrence.anchorDate ?? item.recurrence.startDate,
+    concept: item.name,
+  };
+  if (item.time !== undefined) movement.time = item.time;
+  if (item.category !== undefined) movement.category = item.category;
+  if (item.notes !== undefined) movement.notes = item.notes;
+  if (item.kind === "card-purchase") movement.cardId = item.cardId;
+  return movement;
+}
+
+/** The movements on the plan that count (excluded ones left out), in document order. */
+export function happenedMovements(doc: FinancialDocument): Movement[] {
+  const out: Movement[] = [];
+  for (const item of doc.items) {
+    if (item.enabled === false) continue;
+    const movement = movementOfItem(item);
+    if (movement) out.push(movement);
+  }
+  return out;
+}
+
+function happenedTotals(items: readonly FinancialItem[], sign: 1 | -1, into: { cash: number; debts: Map<string, number> }) {
+  for (const item of items) {
+    if (item.enabled === false) continue;
+    const movement = movementOfItem(item);
+    if (!movement) continue;
+    const effect = movementEffect(movement);
+    into.cash = roundMoney(into.cash + sign * effect.cash);
+    for (const debt of effect.debts) {
+      into.debts.set(debt.accountId, roundMoney((into.debts.get(debt.accountId) ?? 0) + sign * debt.amount));
+    }
+  }
+}
+
+/**
+ * `doc`, whose items replaced `before`, with today's cash and card debts
+ * following what changed among the items that already happened (added,
+ * removed, edited, excluded, or moved to a day that has not come). The SAME
+ * document when none of that changed. O(items).
+ */
+export function rebookHappened(before: readonly FinancialItem[], doc: FinancialDocument): FinancialDocument {
+  if (before === doc.items) return doc;
+  const totals = { cash: 0, debts: new Map<string, number>() };
+  happenedTotals(doc.items, 1, totals);
+  happenedTotals(before, -1, totals);
+  const debts: MovementEffect["debts"] = [];
+  for (const [accountId, amount] of totals.debts) if (amount !== 0) debts.push({ accountId, amount });
+  return applyMovementEffect(doc, { cash: totals.cash, debts });
+}
+
+/** Same registered item, whether or not each future counts it (`enabled`: a mute / solo there). */
+function sameRegistered(a: FinancialItem, b: FinancialItem): boolean {
+  if (a === b) return true;
+  return JSON.stringify({ ...a, enabled: undefined }) === JSON.stringify({ ...b, enabled: undefined });
+}
+
+/**
+ * `to` with the registered items of `from`: what the person wrote down is one
+ * and the same in every future of the plan. Today's figures of `to` follow.
+ * The SAME document when it has them already. An item excluded in `to` stays
+ * excluded there.
+ */
+export function carryRegistered(from: FinancialDocument, to: FinancialDocument): FinancialDocument {
+  const wanted = new Map<string, FinancialItem>();
+  for (const item of from.items) if (isRegistered(item)) wanted.set(item.id, item);
+  let changed = false;
+  const items: FinancialItem[] = [];
+  for (const item of to.items) {
+    const next = wanted.get(item.id);
+    if (next === undefined) {
+      if (isRegistered(item)) changed = true;
+      else items.push(item);
+      continue;
+    }
+    wanted.delete(item.id);
+    if (sameRegistered(item, next)) {
+      items.push(item);
+      continue;
+    }
+    changed = true;
+    items.push(withEnabledOf(next, item));
+  }
+  for (const item of wanted.values()) {
+    changed = true;
+    items.push(withEnabledOf(item, null));
+  }
+  return changed ? rebookHappened(to.items, { ...to, items }) : to;
+}
+
+function withEnabledOf(item: FinancialItem, other: FinancialItem | null): FinancialItem {
+  const { enabled: _enabled, ...rest } = item;
+  return (other?.enabled === false ? { ...rest, enabled: false } : rest) as FinancialItem;
 }
 
 // ---------------------------------------------------------------------------

@@ -183,3 +183,22 @@ export function itemCashDirection(kind: FinancialItemKind): 1 | -1 | 0 {
       return -1;
   }
 }
+
+/** A one-time income / expense / card purchase written down with "Registrar" (whatever its date now). */
+export function isRegistered(item: FinancialItem): boolean {
+  return (
+    item.recordedOn !== undefined &&
+    item.recurrence.frequency === "once" &&
+    (item.kind === "income" || item.kind === "expense" || item.kind === "card-purchase")
+  );
+}
+
+/**
+ * True when a registered item already happened: its date is not after the
+ * day it was written down. Its money is already in today's figures
+ * (`initialCash`, its card's `balance`), so it is never projected.
+ */
+export function isHappened(item: FinancialItem): boolean {
+  if (!isRegistered(item)) return false;
+  return (item.recurrence.anchorDate ?? item.recurrence.startDate) <= item.recordedOn!;
+}

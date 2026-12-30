@@ -160,6 +160,9 @@ export type ActiveGesture =
       // Host option deferDelete: the sweep only marks what it touches
       // (onPendingChange) and deletes it all on release, in one step.
       deferred?: boolean;
+      // The right-button click (rightButton "delete"): this clip and no
+      // other; let go off it, nothing is deleted.
+      onlyClipId?: string;
     }
   | {
       kind: "mute-drag";

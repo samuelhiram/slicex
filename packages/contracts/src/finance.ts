@@ -127,6 +127,11 @@ export const ItemIconSchema = z
   .max(40)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Nombre de ícono no válido");
 
+/** "HH:MM", 24 h. */
+export const TimeOfDaySchema = z
+  .string({ invalid_type_error: "Hora inválida" })
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inválida");
+
 const base = {
   id: z.string().min(1),
   name: z.string(),
@@ -137,6 +142,11 @@ const base = {
   recurrence: FinancialRecurrenceSchema,
   ruleChanges: z.array(FinancialRuleChangeSchema).optional(),
   occurrenceEdits: z.array(FinancialOccurrenceEditSchema).optional(),
+  // "Registrar": it really happened, and what was written down about it.
+  recordedOn: ISODateSchema.optional(),
+  time: TimeOfDaySchema.optional().catch(undefined),
+  category: z.string().optional(),
+  notes: z.string().optional(),
 };
 
 export const IncomeItemSchema = z.object({ ...base, kind: z.literal("income"), amount: MoneySchema });
@@ -220,11 +230,6 @@ export const FinancialDocumentSchema = z.object({
   // The plan's memory of its past; read leniently (a bad entry: no memory).
   history: z.array(CashHistoryEntrySchema).optional().catch(undefined),
 });
-
-/** "HH:MM", 24 h. */
-export const TimeOfDaySchema = z
-  .string({ invalid_type_error: "Hora inválida" })
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inválida");
 
 export const MovementKindSchema = z.enum(["expense", "income"]);
 

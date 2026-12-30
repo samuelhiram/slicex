@@ -8,6 +8,8 @@ import { COLORS } from "../palette";
 
 export const PLAY_KNOB_HALF_WIDTH = 5;
 export const PLAY_KNOB_HEIGHT = 7;
+/** A slim ruler gets a shorter knob: it stays under the date labels. */
+const PLAY_KNOB_MAX_SHARE = 0.2;
 
 export function drawPlayPositionRulerMarker(
   graphics: Graphics,
@@ -17,9 +19,10 @@ export function drawPlayPositionRulerMarker(
   if (!playPosition.isVisible) return;
   const x = playPosition.x + 0.5;
   const bottom = metrics.rulerHeight;
+  const height = Math.min(PLAY_KNOB_HEIGHT, Math.round(bottom * PLAY_KNOB_MAX_SHARE));
   graphics
-    .moveTo(x - PLAY_KNOB_HALF_WIDTH, bottom - PLAY_KNOB_HEIGHT)
-    .lineTo(x + PLAY_KNOB_HALF_WIDTH, bottom - PLAY_KNOB_HEIGHT)
+    .moveTo(x - PLAY_KNOB_HALF_WIDTH, bottom - height)
+    .lineTo(x + PLAY_KNOB_HALF_WIDTH, bottom - height)
     .lineTo(x, bottom)
     .closePath()
     .fill({ color: COLORS.playPosition });

@@ -39,6 +39,7 @@ import {
 import { formatDateShort, formatMoneyWhole } from "../format";
 import type { Futures } from "../futures";
 import { describeEffect, movementHeadline } from "../movements-ui";
+import { revealClips } from "./FinancialSummaryBar";
 import { KIND_COLORS } from "../labels";
 import { useAnnounce } from "../../ui/announcer";
 import { useOverlay } from "../../ui/use-overlay";
@@ -392,12 +393,13 @@ export function CommandBar({ bridge, futures = null, today, onClose, fallbackFoc
       const docBefore = bridge.getDocument();
       const booked = futures.commitMovement(null, movement);
       announce({
-        message: `Registrado: ${movementHeadline(movement)}. ${describeEffect(docBefore, booked)}`,
+        message: `Registrado: ${movementHeadline(movement)}. ${booked ? describeEffect(docBefore, booked) : ""}`,
         undo: () => {
           const current = futures.getMovement(movement.id);
           if (current) futures.commitMovement(current, null);
         },
       });
+      if (bridge.getItem(movement.id)) revealClips(bridge, [movement.id]);
       onClose();
       return;
     }

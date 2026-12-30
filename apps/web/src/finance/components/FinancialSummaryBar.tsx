@@ -25,7 +25,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { FinancialDocumentSchema } from "@slicex/contracts";
 import { addDays, type FinancialItem, type FinancialItemKind, type LiquidityWarning } from "@slicex/core";
-import { getHorizontalScrollbarHeight, getTrackIndexById, getTrackTopByIndex, getTracksTop } from "@slicex/canvas";
+import { getHorizontalScrollbarHeight, getTrackIndexById, getTrackLaneHeight, getTrackTopByIndex, getTracksTop } from "@slicex/canvas";
 import { useAnnounce } from "../../ui/announcer";
 import { useFitInViewport } from "../../ui/fit-in-viewport";
 import { useDismiss } from "../../ui/use-dismiss";
@@ -45,7 +45,6 @@ import { inOneUndoStep } from "../undo-step";
 import { useMetricHelp } from "./MetricHelp";
 import {
   InlineNumberInput,
-  focusValleyTitleSoon,
   jumpPlayheadToDate,
   useFinancialRevision,
 } from "./FinancialUi";
@@ -192,9 +191,11 @@ export function revealClips(bridge: FinancialBridgeApi, ids: readonly string[]):
   }
   const index = getTrackIndexById(state, first.trackId);
   if (index >= 0) {
-    const top = getTrackTopByIndex(state, index, metrics);
+    // Its own lane: a row with many objects stacked can be taller than the view.
+    const laneHeight = getTrackLaneHeight(state.tracks[index]!, metrics);
+    const top = getTrackTopByIndex(state, index, metrics) + (first.lane ?? 0) * laneHeight;
     const rowsHeight = viewport.height - getTracksTop(metrics) - getHorizontalScrollbarHeight(metrics);
-    if (rowsHeight > 0 && (top < viewport.scrollY || top + metrics.trackHeight > viewport.scrollY + rowsHeight)) {
+    if (rowsHeight > 0 && (top < viewport.scrollY || top + laneHeight > viewport.scrollY + rowsHeight)) {
       next.scrollY = Math.max(0, top - 8);
     }
   }
@@ -428,7 +429,6 @@ export function FinancialSummaryBar({
 
   const goLowest = () => {
     jumpPlayheadToDate(bridge, minimum.date);
-    if (minimumState !== "ok") focusValleyTitleSoon();
   };
   const goNext = () => {
     if (nextPayment) jumpPlayheadToDate(bridge, nextPayment.date);
@@ -1159,6 +1159,18 @@ function NewItemMenu({
 // stable node; with no alerts it says so and does nothing). The menu's note
 // lives outside the role="menu" (UX-57); each alert's name says the date,
 // the amount and what causes it.
+/** "9 ene 2027" in parts, so days, months and years line up between rows. */
+function AlertDate({ text }: { text: string }) {
+  const [day = "", month = "", year] = text.split(" ");
+  return (
+    <span className="fin-popover__date">
+      <span className="fin-popover__day">{day}</span>{" "}
+      <span className="fin-popover__month">{month}</span>
+      {year ? ` ${year}` : null}
+    </span>
+  );
+}
+
 function WarningsChip({
   bridge,
   warnings,
@@ -1172,7 +1184,8 @@ function WarningsChip({
   inert: boolean;
   reserve: number;
 }) {
-  const menu = useMenuButton(inert);
+  // Under its own chip, left edges aligned.
+  const menu = useMenuButton(inert, "left");
   const count = warnings.length;
   const { close, open } = menu;
   const noteId = React.useId();
@@ -1220,12 +1233,12 @@ function WarningsChip({
             <div
               ref={menu.menuRef}
               className="fin-popover fin-alerts"
-              style={{ right: menu.anchor.right, top: menu.anchor.top }}
+              style={{ left: menu.anchor.left, top: menu.anchor.top }}
               onKeyDown={menu.onMenuKeyDown}
             >
               <p id={noteId} className="fin-popover__note">
                 Cuando tu caja proyectada baja de tu reserva mínima ({formatMoneyWhole(reserve)}) o de
-                cero. Elige una para ver qué la causa y cómo arreglarla.
+                cero, y qué la baja. Elige una para ir a ese día.
               </p>
               <div role="menu" aria-label="Alertas de liquidez" aria-describedby={noteId}>
                 {warnings.map((warning) => (
@@ -1239,16 +1252,16 @@ function WarningsChip({
                     onClick={() => {
                       jumpPlayheadToDate(bridge, warning.date);
                       close(true);
-                      focusValleyTitleSoon();
                     }}
                   >
                     <span className="fin-popover__dot" aria-hidden="true" />
-                    <span className="fin-popover__date">{formatDate(warning.date)}</span>
+                    <AlertDate text={formatDate(warning.date)} />
                     <span className="fin-sr-only">: </span>
+                    <strong className="fin-popover__amount">{formatMoneyWhole(warning.cash)}</strong>
                     <span className="fin-popover__text">
-                      <strong>{formatMoneyWhole(warning.cash)}</strong>
-                      <span className="fin-sr-only">,</span> lo causa {warning.name}
-                      <span className="fin-sr-only">. Ver arreglos</span>
+                      <span className="fin-sr-only">, lo causa </span>
+                      {warning.name}
+                      <span className="fin-sr-only">. Ir a ese día</span>
                     </span>
                   </button>
                 ))}

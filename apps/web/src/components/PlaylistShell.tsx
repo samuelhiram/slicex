@@ -24,6 +24,7 @@ import {
   type FinancialDocument,
   type FinancialItem,
   type FinancialItemKind,
+  isRegistered,
   type Movement,
   type MovementKind,
 } from "@slicex/core";
@@ -49,7 +50,7 @@ import { loadPlan, savePlan } from "../finance/persistence";
 import { parseStatement } from "../finance/statement";
 import { CommandBar } from "../finance/components/CommandBar";
 import { FuturesMenu } from "../finance/components/FuturesMenu";
-import { OnboardingDialog, WelcomeBanner } from "../finance/components/Onboarding";
+import { OnboardingDialog, WelcomeNotice } from "../finance/components/Onboarding";
 import { RecDialog } from "../finance/components/RecDialog";
 import { MovementCaptureDialog, type CaptureValues } from "../finance/components/MovementCaptureDialog";
 import {
@@ -58,6 +59,7 @@ import {
   saveFormDraft,
   type EditorDraftUi,
 } from "../finance/form-draft";
+import { ObjectFinder } from "../finance/components/ObjectFinder";
 import { MovementsPanel, RECORDS_PANEL_ID, RecordMonthButton } from "../finance/components/MovementsPanel";
 import { DEFAULT_SEARCH_VIEW, type SearchView } from "../finance/movements-ui";
 import {
@@ -67,7 +69,6 @@ import {
   saveRecordsView,
 } from "../finance/records-panel-state";
 import { StatementDialog } from "../finance/components/StatementDialog";
-import { ValleyCard } from "../finance/components/ValleyCard";
 import { OccurrenceCard, type OccurrenceTarget } from "../finance/components/OccurrenceCard";
 import { NavHelp } from "../finance/components/NavControls";
 import { ZoomPad } from "../finance/components/ZoomPad";
@@ -99,10 +100,12 @@ import {
 import { PlayheadReadout } from "../finance/components/PlayheadReadout";
 import { FinancialEditorModal } from "../finance/components/FinancialEditorModal";
 import { FinancialSidePanel } from "../finance/components/FinancialSidePanel";
+import { TrialNotice } from "../finance/components/TrialNotice";
 import { SlicexMantineProvider } from "../mantine";
 import { useTheme } from "../theme";
 import { AnnouncerProvider, type AnnounceFn, type AnnouncerHistory } from "../ui/announcer";
 import { useFitInViewport } from "../ui/fit-in-viewport";
+import { Notice } from "../ui/notice";
 import { focusIfPossible, useEscapeLayer, useOverlay } from "../ui/use-overlay";
 import { useWheelScrollX } from "../ui/wheel-scroll-x";
 import { Select } from "../ui/select";
@@ -120,7 +123,7 @@ function initialShellDensity() {
 
 const NAV_HINT_KEY = "slicex.navHint";
 
-// UX-27: a banner button that removes itself (× / Entendido / Ver todo)
+// UX-27: a notice button that removes itself (× / Ver todo)
 // leaves the focus on <body>. Once React has committed, send it to `get()`
 // — only if it is still lost (the person may have moved on already).
 function focusSoon(get: () => HTMLElement | null): void {
@@ -137,7 +140,7 @@ function recordsTriggerFocus(): HTMLElement | null {
   return document.querySelector<HTMLElement>(".fin-search-trigger");
 }
 
-/** The "Mi plan ▾" button, where the global actions of the banners live (UX-48). */
+/** The "Mi plan ▾" button, where the global actions of the notices live (UX-48). */
 function planTriggerFocus(): HTMLElement | null {
   return document.querySelector<HTMLElement>(".fin-plan__trigger");
 }
@@ -1037,7 +1040,11 @@ function PlaylistToolbar({ core }: ToolbarProps) {
             aria-pressed={isActive}
             aria-label={button.label}
             aria-keyshortcuts={hotkey}
-            title={button.hint}
+            title={
+              button.id === "select" && selectedCount > 1
+                ? `${button.hint} · ${selectedCount} de ${clipCount} objetos seleccionados`
+                : button.hint
+            }
             tabIndex={index === stop ? 0 : -1}
             onFocus={() => setStop(index)}
             onClick={() => core?.setTool(button.id)}
@@ -1087,17 +1094,20 @@ function PlaylistToolbar({ core }: ToolbarProps) {
           />
         </span>
       </div>
-      {/* Only a multi-selection is worth a chip (how many will move). */}
+      {/* Only a multi-selection is worth a count (how many will move): a
+          badge on the Select tool, out of the flow — the row is full, so a
+          chip of its own was cut (and pushed the tools). The words are for
+          screen readers; the tool's tooltip says them too. */}
       {selectedCount > 1 ? (
         <div
           className="playlist-shell__counter"
           role="status"
           aria-label="Selección"
-          title={`${selectedCount} de ${clipCount} objetos seleccionados`}
           data-has-selection="true"
         >
           <span className="playlist-shell__counter-selected">
-            {selectedCount} seleccionados
+            {selectedCount}
+            <span className="fin-sr-only"> seleccionados</span>
           </span>
         </div>
       ) : null}
@@ -1106,9 +1116,9 @@ function PlaylistToolbar({ core }: ToolbarProps) {
 }
 
 // UX-16: while a tool other than Select is on, the canvas says so — what a
-// click does and how to leave — outside the toolbar ("Borrar · clic … ·
-// Esc para salir"). UX-45: the first time something is selected, the same
-// place teaches the gestures that change money (once, remembered).
+// click does and how to leave ("Borrar · clic … · Esc para salir"). UX-45:
+// the first time something is selected, a hint teaches the gestures that
+// change money (once, remembered). Both are the app's one notice (ui/notice).
 const SELECT_HINT_KEY = "slicex.selectHint";
 
 function selectHintSeen(): boolean {
@@ -1119,12 +1129,23 @@ function selectHintSeen(): boolean {
   }
 }
 
-function ToolModePill({ core, quiet = false }: { core: PlaylistCore | null; quiet?: boolean }) {
+function ToolNotice({
+  core,
+  quiet = false,
+  hint,
+  onHintDone,
+  fallbackFocus,
+}: {
+  core: PlaylistCore | null;
+  quiet?: boolean;
+  /** The first-selection hint has not been seen yet. */
+  hint: boolean;
+  onHintDone: (sawAll: boolean) => void;
+  /** Who gets the focus when its button removes the notice (the canvas). */
+  fallbackFocus: () => HTMLElement | null;
+}) {
   const [tool, setTool] = React.useState<PlaylistToolId>("select");
   const [selected, setSelected] = React.useState(false);
-  const [hint, setHint] = React.useState<"pending" | "show" | "done">(() =>
-    selectHintSeen() ? "done" : "pending",
-  );
   React.useEffect(() => {
     if (!core) return undefined;
     const sync = () => {
@@ -1136,48 +1157,85 @@ function ToolModePill({ core, quiet = false }: { core: PlaylistCore | null; quie
     const sub = core.subscribe(sync);
     return () => sub.unsubscribe();
   }, [core]);
-  React.useEffect(() => {
-    if (hint === "pending" && selected && tool === "select") setHint("show");
-  }, [hint, selected, tool]);
-  const dismissHint = () => {
-    setHint("done");
-    try {
-      globalThis.localStorage?.setItem(SELECT_HINT_KEY, "1");
-    } catch {
-      // private mode: shown again next time
-    }
-  };
-  const button = TOOL_BUTTONS.find((candidate) => candidate.id === tool);
-  const mode = tool === "select" ? "" : button?.mode || `${tool}`;
-  if (mode) {
+  if (tool !== "select") {
+    const button = TOOL_BUTTONS.find((candidate) => candidate.id === tool);
+    const [name, ...what] = (button?.mode || `${tool}`).split(" · ");
+    const rest = [...what, "Esc para salir"].join(" · ");
     return (
-      <div className="fin-mode" role="status" data-tool={tool}>
-        <span className="fin-mode__text">
-          <strong>{mode.split(" · ")[0]}</strong>
-          {mode.includes(" · ") ? ` · ${mode.split(" · ").slice(1).join(" · ")}` : ""} · Esc para salir
-        </span>
-        <button type="button" className="fin-mode__exit" onClick={() => core?.setTool("select")}>
-          Salir
-        </button>
-      </div>
+      <Notice
+        kind="mode"
+        tone={tool}
+        say={`${name} · ${rest}`}
+        exit={{
+          label: "Salir",
+          coveredLabel: `Salir de ${name}`,
+          run: () => {
+            core?.setTool("select");
+            focusSoon(fallbackFocus);
+          },
+        }}
+      >
+        <strong>{name}</strong> · {rest}
+      </Notice>
     );
   }
-  if (hint === "show" && !quiet) {
-    return (
-      <div className="fin-mode fin-mode--hint" role="status">
-        <span className="fin-mode__text">
-          <strong>Con un objeto:</strong> clic en un pago para cambiar solo ese o desde ahí ·
-          arrástralo a otro día o línea (con el candado cerrado solo cambia de línea) · su borde
-          derecho cambia cuándo termina · la barrita de arriba, el monto · doble clic o Enter lo
-          abre · Supr lo borra
-        </span>
-        <button type="button" className="fin-mode__exit" onClick={dismissHint}>
-          Entendido
-        </button>
-      </div>
-    );
-  }
-  return null;
+  // Only while there is something selected to try it on.
+  if (!hint || !selected || quiet) return null;
+  return (
+    <GestureHint
+      label="Qué puedes hacer con un objeto"
+      say="Con un objeto: arrástralo para moverlo, clic en un pago para cambiarlo, doble clic para abrirlo."
+      onDone={onHintDone}
+    >
+      <strong>Con un objeto:</strong> arrástralo para moverlo, clic en un pago para cambiarlo, doble
+      clic para abrirlo.
+    </GestureHint>
+  );
+}
+
+/** A gesture hint in one sentence; "Ver todo" opens the whole list in it. */
+function GestureHint({
+  label,
+  say,
+  onDone,
+  children,
+}: {
+  label: string;
+  say?: string;
+  /** `sawAll`: it was closed from the whole list. */
+  onDone: (sawAll: boolean) => void;
+  children: React.ReactNode;
+}) {
+  const [full, setFull] = React.useState(false);
+  const surfaceRef = React.useRef<HTMLDivElement | null>(null);
+  return (
+    <Notice
+      kind="hint"
+      label={label}
+      say={say}
+      surfaceRef={surfaceRef}
+      tabIndex={full ? -1 : undefined}
+      onClose={() => onDone(full)}
+      closeLabel="Entendido"
+      actions={
+        full ? null : (
+          <button
+            type="button"
+            className="fin-button"
+            onClick={() => {
+              setFull(true);
+              // UX-27: "Ver todo" goes away; the help it opened takes the focus.
+              focusSoon(() => surfaceRef.current);
+            }}
+          >
+            Ver todo
+          </button>
+        )
+      }
+    >
+      {full ? <NavHelp /> : children}
+    </Notice>
+  );
 }
 
 // --- canvas commits in words (UX-26 / UX-09 / UX-38 / UX-04) ---------------
@@ -1212,6 +1270,8 @@ function describeCanvasEdit(event: PlaylistEditEvent, bridge: FinancialBridge): 
       const head = count === 1 ? "Borrado" : `Borrados ${count}`;
       return names ? `${head}: ${names}` : head;
     }
+    case "restore":
+      return `Sigue en tu plan: ${names}`;
     case "slice": {
       const day = formatDateShort(bridge.dateAtBeat(event.time));
       return event.clipIds.length === 1
@@ -1333,17 +1393,22 @@ export function PlaylistShell() {
   const [bridge, setBridge] = React.useState<FinancialBridgeApi | null>(null);
   const [futures, setFutures] = React.useState<Futures | null>(null);
   const [navigator, setNavigator] = React.useState<ViewportNavigator | null>(null);
-  const [navHint, setNavHint] = React.useState<"hint" | "help" | null>(() =>
-    navHintSeen() ? null : "hint",
-  );
-  const dismissNavHint = React.useCallback(() => {
-    setNavHint(null);
+  const [navHint, setNavHint] = React.useState(() => !navHintSeen());
+  const [selectHint, setSelectHint] = React.useState(() => !selectHintSeen());
+  // Both hints open the same list ("Ver todo"): who saw it needs neither.
+  const dismissHint = (which: "nav" | "select", sawAll: boolean) => {
+    const nav = sawAll || which === "nav";
+    const select = sawAll || which === "select";
+    if (nav) setNavHint(false);
+    if (select) setSelectHint(false);
     try {
-      globalThis.localStorage?.setItem(NAV_HINT_KEY, "1");
+      if (nav) globalThis.localStorage?.setItem(NAV_HINT_KEY, "1");
+      if (select) globalThis.localStorage?.setItem(SELECT_HINT_KEY, "1");
     } catch {
       // private mode: the hint just shows again next time
     }
-  }, []);
+    focusSoon(getHost);
+  };
   const [error, setError] = React.useState<string | null>(null);
   // Double-click on a clip surfaces a "playlist-clip-open" CustomEvent from
   // the controller; the shell opens the financial editor for that item
@@ -1485,25 +1550,30 @@ export function PlaylistShell() {
 
   // Waves 2–4.
   const [today] = React.useState(localTodayISO);
-  const [hoverDay, setHoverDay] = React.useState<number | null>(null);
+  // The right button's silencer is held (set once when it starts / ends).
+  const [silencing, setSilencing] = React.useState(false);
   const [commandOpen, setCommandOpen] = React.useState(false);
+  // Ctrl+F: find an object of the timeline by name or amount.
+  const [finderOpen, setFinderOpen] = React.useState(false);
   const [peek, setPeek] = React.useState<{
     label: string;
     effect: PreviewEffect | null;
     /** What holds it: "q" / "a" (keys) or "menu" ("Ver mi año sin esto"). */
     holder?: string;
   } | null>(null);
-  const [onboarding, setOnboarding] = React.useState<"banner" | "dialog" | null>(null);
+  const [onboarding, setOnboarding] = React.useState<"notice" | "dialog" | null>(null);
   const [rec, setRec] = React.useState<RecState | null>(null);
   const [recOpen, setRecOpen] = React.useState(false);
-  // UX-49: the Rec banner's × is "Después" (hides it; Rec stays pending).
-  const [recBanner, setRecBanner] = React.useState(true);
+  // UX-49: the Rec notice's × is "Después" (hides it; Rec stays pending).
+  const [recNotice, setRecNotice] = React.useState(true);
   const recReviewRef = React.useRef<HTMLButtonElement | null>(null);
   // "Ajustes del gráfico": open = the gear's box (the dialog opens under it).
   const [chartSettings, setChartSettingsAt] = React.useState<{ left: number; bottom: number } | null>(null);
   const chartGearRef = React.useRef<HTMLButtonElement | null>(null);
   // UX-47: where the open analysis rail renders (beside the stage).
   const [sideSlot, setSideSlot] = React.useState<HTMLDivElement | null>(null);
+  // Where the app's one notice renders (bottom centre of the stage).
+  const [noticeSlot, setNoticeSlot] = React.useState<HTMLDivElement | null>(null);
   // `returnTo`: the card editor it was opened from, reopened on close (UX-51).
   const [statement, setStatement] = React.useState<{
     cardId: string;
@@ -1583,7 +1653,7 @@ export function PlaylistShell() {
       setCore(instance);
       setBridge(bridgeInstance);
       setFutures(futuresInstance);
-      if (plan.firstVisit) setOnboarding("banner");
+      if (plan.firstVisit) setOnboarding("notice");
       if (plan.rec) setRec(plan.rec);
       interaction = createPlaylistInteractionController(host, instance, {
         // Amount by hand: drag the grip on a clip's top edge (one undo
@@ -1607,7 +1677,9 @@ export function PlaylistShell() {
           const message = describeCanvasEdit(event, bridgeInstance);
           if (message && instance) {
             const playlist = instance;
-            announceRef.current?.({ message, undo: () => playlist.undo() });
+            // "Sigue en tu plan" undid something itself: nothing to undo.
+            const undo = event.kind === "restore" ? undefined : () => playlist.undo();
+            announceRef.current?.({ message, undo });
           }
         },
         escapeSelectsTool: true,
@@ -1634,10 +1706,12 @@ export function PlaylistShell() {
             });
           },
         },
-        // The right button is the silencer: held, whatever it crosses flips
-        // (stops counting; crossed again later, counts again). No menu
-        // over the timeline (Shift+F10 / Menu opens the selected object's).
-        rightButton: "mute",
+        // Right click on an object deletes it. Double right click, the
+        // second one held, is the silencer: whatever it crosses flips (stops
+        // counting; crossed again, counts again). No menu over the timeline
+        // (Shift+F10 / Menu opens the selected object's).
+        rightButton: "delete",
+        onSilencer: setSilencing,
         describeNudge: (info) => describeNudgeMove(info, bridgeInstance),
         hoverCardDelayMs: 350,
         trackButtonHints: {
@@ -1661,8 +1735,6 @@ export function PlaylistShell() {
         clipBodyTop: (clipId) => rendererRef.current?.getClipBodyTop(clipId) ?? 0,
         // Zoomed in it never gets slower than ~a day per 3 px (a month per 100 px).
         clipExtendMinBeatsPerPx: 1 / 3,
-        // Valleys explain themselves under the pointer.
-        onOverviewHover: (beat) => setHoverDay(beat),
         // A faint line follows the pointer over the timeline and the ruler
         // names that day (it replaces the time tooltip over the curve).
         hoverTimeIndicator: true,
@@ -1727,12 +1799,12 @@ export function PlaylistShell() {
         // The engine names empty rows "Track N"; for the person they are
         // "Línea de evento N".
         formatTrackLabel: displayRowLabel,
-        // What a delete / slice gesture will touch (red / warm ring), else
-        // the valley causes. O(1): a Set lookup.
+        // What a delete / slice gesture will touch (red / warm ring).
+        // O(1): a Set lookup.
         getClipHighlight: (clipId) => {
           const pending = pendingRef.current;
-          if (pending && pending.clipIds.has(clipId)) return pending.kind === "delete" ? "danger" : true;
-          return bridgeInstance.isHighlighted(clipId);
+          if (!pending || !pending.clipIds.has(clipId)) return false;
+          return pending.kind === "delete" ? "danger" : true;
         },
         // The cash that day + that day's movements under every date tooltip.
         getTooltipDetail: (beat) => bridgeInstance.getDayDetail(beat),
@@ -1931,9 +2003,27 @@ export function PlaylistShell() {
       return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (editorOpen || commandOpen) return;
+      // Ctrl+F, wherever the focus is: the app's search, not the browser's
+      // (which can't read the canvas). A dialog on top keeps the browser's.
+      if (
+        !editorOpen &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        if (event.repeat || peekHolderRef.current !== null) return;
+        setCommandOpen(false);
+        // On a narrow window the records panel covers the timeline.
+        if (window.innerWidth < 900) setRecordsOpen(false);
+        setFinderOpen(true);
+        return;
+      }
+      if (editorOpen || commandOpen || finderOpen) return;
       // Undo / redo also work when focus sits on a DOM control outside the
-      // canvas (e.g. right after "Aplicar" on a valley fix); the canvas host
+      // canvas (e.g. right after "Aplicar" on a debt strategy); the canvas host
       // handles its own shortcuts.
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -2028,11 +2118,14 @@ export function PlaylistShell() {
       window.removeEventListener("paste", onPaste);
       endPeek();
     };
-  }, [bridge, futures, core, editorOpen, commandOpen, today, startPeek, endPeek, toggleRecords]);
+  }, [bridge, futures, core, editorOpen, commandOpen, finderOpen, today, startPeek, endPeek, toggleRecords]);
 
   const createYear = React.useCallback(
     (doc: FinancialDocument) => {
-      bridge?.loadDocument(doc);
+      // What was registered today stays on the new plan (its cash, just typed,
+      // already has it).
+      const registered = bridge?.getDocument().items.filter(isRegistered) ?? [];
+      bridge?.loadDocument(registered.length > 0 ? { ...doc, items: [...doc.items, ...registered] } : doc);
       setOnboarding(null);
       setRec(null);
       // UX-26: say what was built (a new plan: there is nothing to undo into).
@@ -2083,7 +2176,7 @@ export function PlaylistShell() {
           if (wrote) bridge.core.undo();
           futures.replaceLedger(ledgerBefore);
           setRec(rec);
-          setRecBanner(true);
+          setRecNotice(true);
         },
       });
     },
@@ -2097,20 +2190,20 @@ export function PlaylistShell() {
       message: "Listo: tu año quedó como lo planeaste.",
       undo: () => {
         setRec(rec);
-        setRecBanner(true);
+        setRecNotice(true);
       },
     });
   }, [rec]);
   /**
    * Contract with the plan menu (H, UX-48 "Revisar lo que pasó"): opens Rec
-   * while one is pending (`rec !== null`); a no-op otherwise. The banner's
-   * × ("Después") only hides the banner: Rec stays pending and this reopens it.
+   * while one is pending (`rec !== null`); a no-op otherwise. The notice's
+   * × ("Después") only hides it: Rec stays pending and this reopens it.
    */
   const openRec = React.useCallback(() => {
     if (!rec) return;
     setRecOpen(true);
   }, [rec]);
-  const recBannerText = React.useMemo(() => {
+  const recNoticeText = React.useMemo(() => {
     if (!rec) return "";
     const days = diffDays(rec.since, today);
     const moved = rec.pending.filter((point) => point.cashDelta !== 0);
@@ -2135,13 +2228,13 @@ export function PlaylistShell() {
     }),
     [rec, openRec],
   );
-  const navHintRef = React.useRef<HTMLElement | null>(null);
 
   const shell = (
     <section
       className="playlist-shell playlist-shell--finance"
       aria-label="Tu plan"
       data-density={density}
+      data-header={metrics.trackHeaderControlsOnly ? "controls" : "names"}
       style={layoutStyle}
     >
       {/* UX-58: one page heading for the whole app. */}
@@ -2189,7 +2282,7 @@ export function PlaylistShell() {
                   )}
                 </>
               ) : null}
-              {/* "Pagar deudas": its rail opens beside the stage (UX-47). */}
+              {/* "Simular": its rail opens beside the stage (UX-47). */}
               <FinancialSidePanel
                 bridge={bridge}
                 futures={futures}
@@ -2228,10 +2321,10 @@ export function PlaylistShell() {
       ) : null}
       {/* UX-56: DOM order = visual order. What sits over the top-left of
           the canvas (navigation, the day's readout, Análisis) comes before
-          the canvas host; the inspector (bottom right) and the banners
+          the canvas host; the inspector (bottom right) and the notice
           (bottom) after it. All of them are positioned (z-index), so the
           order does not change what paints on top. */}
-      {/* UX-47: the open "Comparar y pagar deudas" rail is a column BESIDE
+      {/* UX-47: the open "Simular" rail is a column BESIDE
           the stage (portal into the slot): it pushes the canvas instead of
           covering the row headers; the renderer's ResizeObserver follows. */}
       <div className="playlist-shell__workspace">
@@ -2293,22 +2386,27 @@ export function PlaylistShell() {
           {focusText}
         </p>
         <PlaylistContextMenuOverlay core={core} actions={menuActions} fallbackFocus={getHost} />
-        {error ? (
-          <div className="playlist-shell__status" role="alert">
-            <strong>Error</strong>
-            <span>{error}</span>
-          </div>
-        ) : null}
-        {bridge && !commandOpen ? (
-          <ValleyCard bridge={bridge} hoverDay={hoverDay} fallbackFocus={getHost} />
-        ) : null}
-        {bridge && !commandOpen && editor === null ? (
+        {bridge && !commandOpen && !finderOpen && editor === null ? (
           <OccurrenceCard
             bridge={bridge}
             target={occurrence}
             onClose={() => setOccurrence(null)}
             onOpenEditor={(id) => setEditor({ mode: "edit", id })}
             onNavigate={setOccurrence}
+            fallbackFocus={getHost}
+          />
+        ) : null}
+        {bridge && finderOpen ? (
+          <ObjectFinder
+            bridge={bridge}
+            today={today}
+            onPick={(itemId) => {
+              revealClips(bridge, [itemId]);
+              // The found object is one key away (Enter, Supr, arrows).
+              focusIfPossible(getHost());
+              setFinderOpen(false);
+            }}
+            onClose={() => setFinderOpen(false)}
             fallbackFocus={getHost}
           />
         ) : null}
@@ -2323,117 +2421,98 @@ export function PlaylistShell() {
             fallbackFocus={getHost}
           />
         ) : null}
-        {/* Always mounted, so screen readers hear the peek when it starts. */}
-        <div className="fin-sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {peek ? [peek.label, peek.effect?.text].filter(Boolean).join(". ") : ""}
-        </div>
-        {peek ? (
-          <div className={peek.holder === "menu" ? "fin-peek fin-peek--locked" : "fin-peek"}>
-            <strong>{peek.label}</strong>
-            {peek.effect ? (
-              <span data-tone={peek.effect.tone}>{peek.effect.text}</span>
-            ) : null}
-            {/* UX-28: the menu's "Ver mi año sin esto" stays until Listo / Esc. */}
-            {peek.holder === "menu" ? (
-              <button type="button" className="fin-peek__done" onClick={endPeek}>
-                Listo
-              </button>
-            ) : null}
-          </div>
-        ) : null}
         <PlaylistInspector core={core} fallbackFocus={getHost} />
-        <div className="fin-banners">
-          {/* First: a row above the banners (never over them). Quiet while
-              a payment's card is open (its first click selects too). */}
-          <ToolModePill core={core} quiet={occurrence !== null} />
-          {navHint && navigator && onboarding !== "banner" && !rec ? (
-            <section
-              ref={navHintRef}
-              className="fin-banner fin-banner--hint"
-              aria-label="Cómo moverte"
-              tabIndex={-1}
-            >
-              {navHint === "help" ? (
-                <div className="fin-banner__text">
-                  <NavHelp />
-                </div>
-              ) : (
-                <div className="fin-banner__text">
-                  <strong>Muévete libre:</strong> la rueda sube y baja entre líneas de evento,
-                  Shift+rueda avanza en el tiempo, Ctrl+rueda o pellizca hace zoom y
-                  Espacio+arrastra es la mano.
-                </div>
-              )}
-              {navHint === "hint" ? (
-                <button
-                  type="button"
-                  className="fin-button"
-                  onClick={() => {
-                    setNavHint("help");
-                    // UX-27: "Ver todo" goes away; the help it opened takes the focus.
-                    focusSoon(() => navHintRef.current);
-                  }}
-                >
-                  Ver todo
+        {/* Everything the app has to say over the canvas: each one is a
+            <Notice>, and only the most important shows, here. */}
+        <div className="fin-notices" ref={setNoticeSlot} />
+        {error ? (
+          <Notice kind="error" onClose={() => setError(null)}>
+            <strong>Error</strong> · {error}
+          </Notice>
+        ) : null}
+        {peek ? (
+          // UX-28: the menu's "Ver mi año sin esto" stays until Listo / Esc.
+          <Notice
+            kind="peek"
+            say={[peek.label, peek.effect?.text].filter(Boolean).join(". ")}
+            actions={
+              peek.holder === "menu" ? (
+                <button type="button" className="fin-button fin-button--primary" onClick={endPeek}>
+                  Listo
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="fin-button fin-button--primary"
-                onClick={() => {
-                  dismissNavHint();
-                  focusSoon(getHost);
-                }}
-              >
-                Entendido
-              </button>
-            </section>
-          ) : null}
-          {/* Kept while the dialog is open: "Empezar" gets the focus back on close. */}
-          {onboarding === "banner" || onboarding === "dialog" ? (
-            <WelcomeBanner
-              onStart={() => setOnboarding("dialog")}
-              onDismiss={() => {
-                setOnboarding(null);
-                // UX-27/UX-48: "Armar mi año" now lives in "Mi plan".
-                focusSoon(planTriggerFocus);
-              }}
-            />
-          ) : null}
-          {rec && !recOpen && recBanner ? (
-            // UX-49: says what was assumed; "Revisar" is the primary; × is
-            // "Después" (Rec stays pending; the plan menu reopens it).
-            <section className="fin-banner fin-banner--rec" aria-label="Revisa lo que pasó">
-              <div className="fin-banner__text">{recBannerText}</div>
-              <button
-                ref={recReviewRef}
-                type="button"
-                className="fin-button fin-button--primary"
-                onClick={openRec}
-              >
-                Revisar
-              </button>
-              <button type="button" className="fin-button" onClick={acceptRec}>
-                Todo pasó así
-              </button>
-              <button
-                type="button"
-                className="fin-icon-button"
-                aria-label="Después"
-                title="Después: lo revisas cuando quieras"
-                onClick={() => {
-                  setRecBanner(false);
-                  // UX-27/UX-48: the review stays one click away in "Mi plan".
-                  focusSoon(planTriggerFocus);
-                }}
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M5 5l10 10M15 5 5 15" />
-                </svg>
-              </button>
-            </section>
-          ) : null}
-        </div>
+              ) : null
+            }
+          >
+            <strong>{peek.label}</strong>
+            {peek.effect ? <> · {peek.effect.text}</> : null}
+          </Notice>
+        ) : null}
+        {silencing ? (
+          <Notice kind="peek" say="Excluir: pasa sobre los objetos">
+            <strong>Excluir</strong> · pasa sobre los objetos para sacarlos de tus cifras o
+            regresarlos · suelta para terminar
+          </Notice>
+        ) : null}
+        {futures ? <TrialNotice futures={futures} fallbackFocus={getHost} /> : null}
+        {/* Quiet while a payment's card is open (its first click selects too). */}
+        <ToolNotice
+          core={core}
+          quiet={occurrence !== null}
+          hint={selectHint}
+          onHintDone={(sawAll) => dismissHint("select", sawAll)}
+          fallbackFocus={getHost}
+        />
+        {navHint && navigator && onboarding !== "notice" && !rec ? (
+          <GestureHint
+            label="Cómo moverte"
+            onDone={(sawAll) => dismissHint("nav", sawAll)}
+          >
+            <strong>Muévete libre:</strong> la rueda sube y baja entre líneas de evento, Shift+rueda
+            avanza en el tiempo, Ctrl+rueda o pellizca hace zoom y Espacio+arrastra es la mano.
+          </GestureHint>
+        ) : null}
+        {/* Kept while the dialog is open: "Empezar" gets the focus back on close. */}
+        {onboarding === "notice" || onboarding === "dialog" ? (
+          <WelcomeNotice
+            onStart={() => setOnboarding("dialog")}
+            onDismiss={() => {
+              setOnboarding(null);
+              // UX-27/UX-48: "Armar mi año" now lives in "Mi plan".
+              focusSoon(planTriggerFocus);
+            }}
+          />
+        ) : null}
+        {rec && !recOpen && recNotice ? (
+          // UX-49: says what was assumed; "Revisar" is the primary; × is
+          // "Después" (Rec stays pending; the plan menu reopens it).
+          <Notice
+            kind="review"
+            label="Revisa lo que pasó"
+            closeLabel="Después: lo revisas cuando quieras"
+            onClose={() => {
+              setRecNotice(false);
+              // UX-27/UX-48: the review stays one click away in "Mi plan".
+              focusSoon(planTriggerFocus);
+            }}
+            actions={
+              <>
+                <button type="button" className="fin-button" onClick={acceptRec}>
+                  Todo pasó así
+                </button>
+                <button
+                  ref={recReviewRef}
+                  type="button"
+                  className="fin-button fin-button--primary"
+                  onClick={openRec}
+                >
+                  Revisar
+                </button>
+              </>
+            }
+          >
+            {recNoticeText}
+          </Notice>
+        ) : null}
       </div>
       {/* The records panel: a column at the right of the stage (it pushes
           the canvas; the renderer's ResizeObserver follows). Below 900 px it
@@ -2513,7 +2592,7 @@ export function PlaylistShell() {
         <OnboardingDialog
           today={today}
           onCreate={createYear}
-          onClose={() => setOnboarding("banner")}
+          onClose={() => setOnboarding("notice")}
           returnFocusFallback={getHost}
         />
       ) : null}
@@ -2575,13 +2654,13 @@ export function PlaylistShell() {
 
   // Mantine (forms' calendar) follows the app theme; see mantine.tsx.
   // The announcer (result of each commit + "Deshacer") wraps the shell: its
-  // live region stays mounted outside the inert stage; its notice is inert
-  // while a dialog is open.
+  // live region stays mounted outside the stage; the notices render inside it
+  // (`noticeSlot`), inert with it while a dialog is open.
   return (
     <SlicexMantineProvider theme={theme}>
       <AnnouncerProvider
         fallbackFocus={getHost}
-        inert={editorOpen}
+        slot={noticeSlot}
         announceRef={announceRef}
         history={announcerHistory}
       >

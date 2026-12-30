@@ -1,5 +1,5 @@
-// "Probar cambios" (UX audit 2026-11-11, UX-21): simulating never edits the
-// real plan. "Probar cambios" opens a TEMPORARY future (a copy of the one on
+// "Copia temporal" (UX audit 2026-11-11, UX-21): simulating never edits the
+// real plan. "Crear copia temporal" opens a TEMPORARY future (a copy of the one on
 // screen); the person adds, moves or silences freely and then keeps the
 // changes or discards them — discarding brings the plan back exactly as it
 // was (document and undo history). With other futures, the panel is their
@@ -10,7 +10,8 @@ import { summarizeProjection, type ISODate, type ProjectionSummary } from "@slic
 import type { FinancialBridgeApi } from "../bridge-api";
 import { formatDateShort, formatMoneyWhole, formatSignedMoneyWhole } from "../format";
 import { type Futures } from "../futures";
-import { useAnnounce } from "../../ui/announcer";
+import { NoticeHostContext } from "../../ui/notice";
+import { useActiveTrial, useTrialActions } from "../trial";
 import { FinSection, useFinancialRevision } from "./FinancialUi";
 import { Select } from "../../ui/select";
 
@@ -98,7 +99,7 @@ function ComparisonTable({
             <tr key={row.label}>
               <th scope="row" className="fin-table__name">
                 {row.label}
-                {row.note ? <span className="fin-panel__muted"> {row.note}</span> : null}
+                {row.note ? <span className="fin-panel__muted fin-table__note"> {row.note}</span> : null}
               </th>
               {row.base !== null ? (
                 <td className="fin-table__num fin-panel__muted">{formatMoneyWhole(row.base)}</td>
@@ -120,7 +121,7 @@ function ComparisonTable({
 export function ScenarioPanel({ bridge, futures = null, today, defaultOpen = true }: ScenarioPanelProps) {
   const revision = useFinancialRevision(bridge);
   useFuturesVersion(futures);
-  const announce = useAnnounce();
+  const noticeHost = React.useContext(NoticeHostContext);
   const actionRef = React.useRef<HTMLButtonElement | null>(null);
 
   const projection = React.useMemo(
@@ -130,8 +131,10 @@ export function ScenarioPanel({ bridge, futures = null, today, defaultOpen = tru
   );
   const current = React.useMemo(() => summarizeProjection(projection), [projection]);
 
-  const trial = futures?.activeTrial() ?? null;
-  const origin = trial && futures ? (futures.list().find((branch) => branch.id === trial.trialOf) ?? null) : null;
+  const activeTrial = useActiveTrial(futures);
+  const { keep, discard } = useTrialActions(futures, activeTrial);
+  const trial = activeTrial?.trial ?? null;
+  const origin = activeTrial?.origin ?? null;
   const active = futures?.activeBranch() ?? null;
   const others = futures && active ? futures.list().filter((branch) => branch.id !== active.id) : [];
   const compareTarget =
@@ -158,43 +161,23 @@ export function ScenarioPanel({ bridge, futures = null, today, defaultOpen = tru
 
   const startTrial = () => {
     if (!futures) return;
-    const from = futures.activeBranch().name;
+    // The copy is newer than the last result: its own notice (TrialNotice)
+    // says where you are.
+    noticeHost?.clearResult();
     futures.startTrial(today ?? bridge.getDocument().startDate);
-    announce({
-      message: `Estás probando cambios en una copia de ${from}. Tu plan no cambia hasta que decidas.`,
-    });
-  };
-  const keep = () => {
-    if (!futures || !origin) return;
-    const name = origin.name;
-    const undo = futures.keepTrial();
-    if (undo) {
-      announce({ message: `Cambios guardados en ${name}.`, undo: () => futures.restore(undo) });
-    }
-  };
-  const discard = () => {
-    if (!futures || !origin) return;
-    const name = origin.name;
-    const undo = futures.discardTrial();
-    if (undo) {
-      announce({
-        message: `Cambios descartados: ${name} quedó como antes.`,
-        undo: () => futures.restore(undo),
-      });
-    }
   };
 
   return (
     <FinSection
-      title="Probar cambios"
+      title="Copia temporal"
       defaultOpen={defaultOpen}
-      aside={trial ? <span className="fin-section__badge">Probando</span> : null}
+      aside={trial ? <span className="fin-section__badge" data-tone="trial">Probando</span> : null}
     >
       {trial && origin ? (
         <>
           <p className="fin-panel__line">
-            Estás probando cambios sobre <strong>{origin.name}</strong>. Tu plan no cambia hasta que
-            decidas.
+            Probando con una copia de <strong>{origin.name}</strong>. Puedes descartar los cambios
+            cuando quieras.
           </p>
           <ComparisonTable rows={rowsOf(current, base)} baseLabel={origin.name} currentLabel="Con cambios" />
           <div className="fin-panel__actions">
@@ -217,18 +200,6 @@ export function ScenarioPanel({ bridge, futures = null, today, defaultOpen = tru
             Agrega, mueve o silencia en una copia de tu plan; al final te quedas con los cambios o los
             descartas.
           </p>
-          {futures ? (
-            <div className="fin-panel__actions">
-              <button
-                ref={actionRef}
-                type="button"
-                className="fin-panel__button fin-panel__button--primary"
-                onClick={startTrial}
-              >
-                Probar cambios
-              </button>
-            </div>
-          ) : null}
           {compareTarget && futures && active ? (
             <div className="fin-scenario__compare">
               <div className="fin-scenario__select">
@@ -246,6 +217,20 @@ export function ScenarioPanel({ bridge, futures = null, today, defaultOpen = tru
           ) : (
             <ComparisonTable rows={rowsOf(current, null)} baseLabel={null} currentLabel="Tu plan" />
           )}
+          {/* Under the figures, as the trial's own actions; soft, so the
+              rail's one filled button is today's payment. */}
+          {futures ? (
+            <div className="fin-panel__actions">
+              <button
+                ref={actionRef}
+                type="button"
+                className="fin-panel__button"
+                onClick={startTrial}
+              >
+                Crear copia temporal
+              </button>
+            </div>
+          ) : null}
         </>
       )}
     </FinSection>

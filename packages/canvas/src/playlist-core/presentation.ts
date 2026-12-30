@@ -144,12 +144,22 @@ export interface PlaylistTrackHeaderButtons {
 //     side), the subtitle keeps its own line, the meter goes under it when
 //     there is room;
 //   - "mini" (< 44 px): the name alone, centred, toggles on its line.
+//   - "controls" (metrics.trackHeaderControlsOnly, any height): no texts;
+//     mute · lock · solo · grip on one line, from the left.
 // Before this the toggles always sat 22 px above the bottom and covered the
 // subtitle on any row under ~66 px (the default row on short windows is 60).
-export type PlaylistTrackHeaderLayout = "full" | "compact" | "mini";
+export type PlaylistTrackHeaderLayout = "full" | "compact" | "mini" | "controls";
 
 export const TRACK_HEADER_FULL_MIN_HEIGHT = 64;
 export const TRACK_HEADER_COMPACT_MIN_HEIGHT = 44;
+
+/** Side margin of the controls in a "controls" header, and the air between. */
+const CONTROLS_X = 13;
+const CONTROLS_GAP = 10;
+/** The header width a "controls" header needs (its four controls). */
+export function trackHeaderControlsWidth(metrics: Pick<PlaylistMetrics, "trackButtonSize">): number {
+  return CONTROLS_X * 2 + metrics.trackButtonSize * 4 + CONTROLS_GAP * 3;
+}
 
 export interface PlaylistTrackRowPresentation {
   index: number;
@@ -553,25 +563,35 @@ function buildTrackRow(
   };
   const buttonSize = metrics.trackButtonSize;
   const buttonGap = 4;
-  const headerLayout: PlaylistTrackHeaderLayout =
-    height >= TRACK_HEADER_FULL_MIN_HEIGHT
+  const controlsOnly = metrics.trackHeaderControlsOnly === true;
+  const headerLayout: PlaylistTrackHeaderLayout = controlsOnly
+    ? "controls"
+    : height >= TRACK_HEADER_FULL_MIN_HEIGHT
       ? "full"
       : height >= TRACK_HEADER_COMPACT_MIN_HEIGHT
         ? "compact"
         : "mini";
   // The name's line: 9 px from the top, centred in a mini row.
-  const titleY = headerLayout === "mini" ? Math.max(2, Math.round((height - 16) / 2)) : 9;
-  const gripX = headerRect.x + headerRect.width - buttonSize - 6;
+  const titleY =
+    height < TRACK_HEADER_COMPACT_MIN_HEIGHT ? Math.max(2, Math.round((height - 16) / 2)) : 9;
+  const buttonStep = buttonSize + (controlsOnly ? CONTROLS_GAP : buttonGap);
+  const gripX = controlsOnly
+    ? headerRect.x + CONTROLS_X + 3 * buttonStep
+    : headerRect.x + headerRect.width - buttonSize - 6;
   // Full: toggles bottom-left; else on the name's line, right-aligned
   // before the grip (the name is truncated to make room when they show).
   const buttonRow =
     headerLayout === "full"
       ? rowTop + Math.max(2, height - buttonSize - 6)
       : rowTop + titleY + 8 - buttonSize / 2;
-  const buttonsLeft =
-    headerLayout === "full"
+  const buttonsLeft = controlsOnly
+    ? headerRect.x + CONTROLS_X
+    : headerLayout === "full"
       ? headerRect.x + 16
       : gripX - buttonGap - 3 * buttonSize - 2 * buttonGap;
+  // Controls only: mute · lock · solo (what a row IS first, then the view).
+  const soloSlot = controlsOnly ? 2 : 1;
+  const lockSlot = controlsOnly ? 1 : 2;
   const buttons: PlaylistTrackHeaderButtons = {
     mute: {
       x: buttonsLeft,
@@ -580,13 +600,13 @@ function buildTrackRow(
       height: buttonSize,
     },
     solo: {
-      x: buttonsLeft + buttonSize + buttonGap,
+      x: buttonsLeft + buttonStep * soloSlot,
       y: buttonRow,
       width: buttonSize,
       height: buttonSize,
     },
     lock: {
-      x: buttonsLeft + (buttonSize + buttonGap) * 2,
+      x: buttonsLeft + buttonStep * lockSlot,
       y: buttonRow,
       width: buttonSize,
       height: buttonSize,

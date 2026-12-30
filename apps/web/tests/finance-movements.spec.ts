@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-// "Lo que pasó": real movements recorded by hand. The journal is ONE for
-// every future, its effect is booked on today's cash / card debt outside the
-// plan's undo history (undoing a plan edit never un-spends money), it
+// "Lo que pasó": real movements recorded by hand. Today's are objects of the
+// timeline (moved, edited, deleted and undone like any other), the past
+// days' a journal; both ONE for every future, already in today's cash / card
+// debt (never projected again). It
 // survives a reload, and the capture dialog records a movement in a few
 // keystrokes.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import { createPlaylistCore } from "@slicex/canvas";
 import { FinancialBridge } from "../src/finance/financial-bridge";
 import { FINANCE_PLAYLIST_METRICS, createFinancialPlaylistState } from "../src/finance/mapping";
 import { Futures, MAIN_BRANCH_ID } from "../src/finance/futures";
+import { bootstrapPlan } from "../src/finance/bootstrap";
 import { parsePlan } from "../src/finance/persistence";
 import {
   describeEffect,
@@ -172,7 +174,7 @@ describe("the journal (Futures)", () => {
   it("survives a reload; an invalid movement is dropped alone", () => {
     const { bridge } = setup();
     const futures = new Futures(bridge);
-    const kept = movement({ id: "m1", time: "14:32", notes: "Costco" });
+    const kept = movement({ id: "m1", time: "14:32", notes: "Costco", cardId: "nu", kind: "income" }); // a refund: journal only
     futures.commitMovement(null, kept);
     const saved = futures.toSaved();
     expect(saved.movements).toEqual([kept]);
@@ -182,15 +184,134 @@ describe("the journal (Futures)", () => {
     const parsed = parsePlan(JSON.stringify(raw));
     expect(parsed?.movements).toEqual([kept]);
     // Its effect is already in the saved cash: no double booking on load.
-    expect(parsed?.branches[0]?.doc.initialCash).toBe(7500);
+    expect(parsed?.branches[0]?.doc.items.find((i) => i.id === "nu")).toMatchObject({ balance: 2500 });
     const { bridge: reloaded } = setup(parsed!.branches[0]!.doc);
     const restored = new Futures(reloaded, parsed);
     expect(restored.getMovements()).toEqual([kept]);
-    expect(reloaded.getDocument().initialCash).toBe(7500);
+    expect(reloaded.getItem("nu")).toMatchObject({ balance: 2500 });
     // Plans saved before the journal existed read as none.
     const old = JSON.parse(JSON.stringify(saved));
     delete old.movements;
     expect(new Futures(reloaded, parsePlan(JSON.stringify(old))).getMovements()).toEqual([]);
+  });
+});
+
+describe("what is registered is an object of the timeline", () => {
+  const NEXT_WEEK = "2026-11-25";
+  const cashOn = (bridge: FinancialBridge, date: string) => bridge.snapshotAt(date).cash;
+
+  function registered(partial: Partial<Movement> = {}) {
+    const kit = setup();
+    const futures = new Futures(kit.bridge);
+    const gas = movement({ id: "mov-1", time: "08:49", ...partial });
+    futures.commitMovement(null, gas);
+    const clip = () => kit.core.getState().clips.find((candidate) => candidate.id === "mov-1");
+    return { ...kit, futures, gas, clip };
+  }
+
+  it("has a clip today, counts once, and says it already happened", () => {
+    const { bridge, clip, futures, gas } = registered();
+    expect(clip()).toMatchObject({ start: 0, label: "Gasolina" });
+    expect(bridge.getItem("mov-1")).toMatchObject({ kind: "expense", icon: "fuel", recordedOn: TODAY, time: "08:49" });
+    expect(bridge.getDocument().initialCash).toBe(7500);
+    expect(cashOn(bridge, TODAY)).toBe(7500); // not taken twice
+    expect(bridge.getProjection().points.some((point) => point.itemId === "mov-1")).toBe(false);
+    expect(futures.getMovements()).toEqual([gas]);
+    expect(bridge.getClipInfo("mov-1")).toContain("Ya pasó");
+    expect(bridge.getDayDetail(0)).toContain("−$500 Gasolina");
+  });
+
+  it("dragged to a day to come it is planned; back to today it happened again", () => {
+    const { core, bridge, futures } = registered();
+    const version = futures.getVersion();
+    core.moveClips([{ id: "mov-1", start: 7, trackIndex: core.getState().tracks.findIndex((t) => t.id === core.getState().clips.find((c) => c.id === "mov-1")!.trackId) }]);
+    expect(bridge.getItem("mov-1")?.recurrence.startDate).toBe(NEXT_WEEK);
+    expect(bridge.getDocument().initialCash).toBe(8000);
+    const point = bridge.getProjection().points.find((candidate) => candidate.itemId === "mov-1");
+    expect(point).toMatchObject({ date: NEXT_WEEK, cashDelta: -500 });
+    expect(futures.getMovements()).toEqual([]);
+    expect(futures.getVersion()).toBeGreaterThan(version);
+    core.undo();
+    expect(bridge.getDocument().initialCash).toBe(7500);
+    expect(futures.getMovements()).toHaveLength(1);
+  });
+
+  it("edit, exclude, delete and undo on the timeline move today's cash", () => {
+    const { core, bridge, futures } = registered();
+    const item = bridge.getItem("mov-1")!;
+    bridge.replaceItem({ ...item, amount: 800 } as typeof item);
+    expect(bridge.getDocument().initialCash).toBe(7200);
+    core.toggleClipMute("mov-1");
+    expect(bridge.getDocument().initialCash).toBe(8000);
+    core.toggleClipMute("mov-1");
+    expect(bridge.getDocument().initialCash).toBe(7200);
+    bridge.deleteItem("mov-1");
+    expect(bridge.getDocument().initialCash).toBe(8000);
+    expect(futures.getMovements()).toEqual([]);
+    core.undo();
+    expect(bridge.getDocument().initialCash).toBe(7200);
+    expect(futures.getMovement("mov-1")?.amount).toBe(800);
+  });
+
+  it("on a card it moves its debt, not the cash; a yesterday's one is there too", () => {
+    const { bridge, card } = registered({ cardId: "nu", date: "2026-11-17" });
+    expect(bridge.getItem("mov-1")?.kind).toBe("card-purchase");
+    expect(bridge.getDocument().initialCash).toBe(8000);
+    expect(card().balance).toBe(3500);
+    bridge.deleteItem("mov-1");
+    expect(card().balance).toBe(3000);
+  });
+
+  it("editing it from the form keeps its place and look; a locked line refuses", () => {
+    const { core, bridge, futures, gas } = registered();
+    const row = core.getState().clips.find((c) => c.id === "mov-1")!.trackId;
+    futures.commitMovement(gas, { ...gas, amount: 300, notes: "Pemex" });
+    expect(bridge.getItem("mov-1")).toMatchObject({ amount: 300, notes: "Pemex", icon: "fuel" });
+    expect(core.getState().clips.find((c) => c.id === "mov-1")?.trackId).toBe(row);
+    expect(bridge.getDocument().initialCash).toBe(7700);
+    core.toggleTrackLock(core.getState().tracks.findIndex((track) => track.id === row));
+    expect(futures.commitMovement(futures.getMovement("mov-1"), null)).toBeNull();
+    expect(bridge.getDocument().initialCash).toBe(7700);
+  });
+
+  it("is the same in every future, also when undone or restored", () => {
+    const { core, bridge } = setup();
+    const futures = new Futures(bridge);
+    const other = futures.fork(TODAY, "Sin coche");
+    const before = futures.discard(other.id)!; // back on the main plan
+    futures.commitMovement(null, movement({ id: "mov-1" }));
+    futures.restore(before); // the discarded one comes back: it happened there too
+    expect(futures.getActiveId()).toBe(other.id);
+    expect(bridge.getItem("mov-1")).not.toBeNull();
+    expect(bridge.getDocument().initialCash).toBe(7500);
+    futures.commitMovement(futures.getMovement("mov-1"), null);
+    expect(futures.docOf(MAIN_BRANCH_ID)?.initialCash).toBe(8000);
+    expect(futures.docOf(MAIN_BRANCH_ID)?.items.some((item) => item.id === "mov-1")).toBe(false);
+    core.undo();
+    expect(futures.docOf(MAIN_BRANCH_ID)?.initialCash).toBe(7500);
+  });
+
+  it("the next day it goes to the journal, once, with its details; Rec does not ask for it", () => {
+    const { futures, gas } = registered();
+    const plan = bootstrapPlan("2026-11-19", parsePlan(JSON.stringify(futures.toSaved())));
+    expect(plan.doc.initialCash).toBe(7500);
+    expect(plan.doc.items.some((item) => item.id === "mov-1")).toBe(false);
+    expect(plan.saved?.movements).toEqual([gas]);
+    expect(plan.rec?.pending.some((point) => point.itemId === "mov-1")).toBe(false);
+    expect(plan.saved?.ledger.some((entry) => entry.itemId === "mov-1")).toBe(false);
+  });
+
+  it("one recorded today before this existed shows up on the timeline, not booked again", () => {
+    const saved = new Futures(setup({ ...makeDoc(), initialCash: 7500 }).bridge).toSaved();
+    const gas = movement({ id: "m-old" });
+    const old = movement({ id: "m-older", date: "2026-11-10" });
+    const plan = bootstrapPlan(TODAY, { ...saved, movements: [old, gas] });
+    expect(plan.doc.initialCash).toBe(7500);
+    const { core, bridge } = setup(plan.doc);
+    const futures = new Futures(bridge, plan.saved);
+    expect(core.getState().clips.some((clip) => clip.id === "m-old")).toBe(true);
+    expect(bridge.getDocument().initialCash).toBe(7500);
+    expect(futures.getMovements()).toEqual([old, gas]);
   });
 });
 

@@ -174,14 +174,10 @@ function createFakeBridge(initial: FinancialDocument, options: FakeOptions = {})
     getOverviewData: () => null,
     getDragAnnotation: () => null,
     getTrackMeta: () => null,
-    isHighlighted: () => false,
     canExtend: () => true,
     getDayDetail: () => null,
     getTrackLayout: () => ({ tracks: [], placement: {} }),
     levelDrag: () => null,
-    valleyAt: () => null,
-    applyValleyFix: vi.fn(() => false),
-    setHighlight: vi.fn(),
     setPreview: vi.fn(),
     getPreview: () => null,
     getPreviewEffect: () => null,
@@ -737,7 +733,7 @@ describe("react-8: the editor gives focus back on close", () => {
 // --- react-6 -----------------------------------------------------------------
 
 // UX-21 replaced "Fijar / Soltar base" (it simulated by editing the real
-// plan) with "Probar cambios" on a temporary future: see ux-flows.spec.ts.
+// plan) with "Copia temporal", on a temporary future: see ux-flows.spec.ts.
 // UX-27 / UX-47: the rail has ONE toggle with aria-expanded, always mounted.
 describe("react-6 → UX-27/UX-47: the rail's single toggle", () => {
   it("one button opens and closes it (aria-expanded), and stays mounted", () => {
@@ -745,14 +741,16 @@ describe("react-6 → UX-27/UX-47: the rail's single toggle", () => {
     mount(h(FinancialSidePanel, { bridge }));
     const toggle = document.querySelector<HTMLButtonElement>(".fin-side__tab")!;
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    // Short visible name on the crowded "Caja" row; the tooltip and the
-    // open rail's heading keep the full one.
-    expect(toggle.textContent).toContain("Pagar deudas");
-    expect(toggle.title).toContain("Comparar y pagar deudas");
+    expect(toggle.textContent).toContain("Simular");
+    expect(toggle.title).toContain("copia temporal");
     click(toggle);
     expect(toggle.isConnected).toBe(true);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector("h2.fin-side__title")?.textContent).toBe("Comparar y pagar deudas");
+    expect(document.querySelector("h2.fin-side__title")?.textContent).toBe("Simular");
+    expect([...document.querySelectorAll(".fin-section__title")].map((el) => el.textContent)).toEqual([
+      "Copia temporal",
+      "Simular pagar deudas (avalancha)",
+    ]);
     expect(document.querySelectorAll(".fin-section__heading > button[aria-expanded]").length).toBe(2);
     click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");

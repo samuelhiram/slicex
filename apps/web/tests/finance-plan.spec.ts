@@ -62,7 +62,7 @@ describe("persistence", () => {
     expect(parsePlan(JSON.stringify({ v: 1, branches: [{ id: "x", name: "x", doc: {} }] }))).toBeNull();
   });
 
-  it("keeps a 'Probar cambios' trial across a reload, and drops a dangling one", () => {
+  it("keeps a 'Copia temporal' trial across a reload, and drops a dangling one", () => {
     const doc = createDemoFinancialDocument(SAVED_ON);
     const plan: SavedPlan = {
       v: 1,

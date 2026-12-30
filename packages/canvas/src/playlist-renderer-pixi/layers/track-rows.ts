@@ -271,6 +271,43 @@ function drawReorderHandle(graphics: Graphics, rect: ButtonRect): void {
   }
 }
 
+// Controls-only headers: the name of the hovered row, as a pill beside the
+// column — only when none of its cards shows enough to say it.
+const CARD_READABLE_PX = 60;
+const PILL_HEIGHT = 26;
+const PILL_PAD_X = 10;
+
+function rowHasCardOnScreen(presentation: PlaylistPresentation, trackId: string): boolean {
+  const left = presentation.layout.timelineRect.x;
+  // What sits behind the vertical scrollbar does not count.
+  const right = presentation.layout.sceneRect.width - presentation.metrics.scrollbarSize;
+  for (const view of presentation.visibleClipViews) {
+    if (view.clip.trackId !== trackId) continue;
+    const shown = Math.min(view.rect.x + view.rect.width, right) - Math.max(view.rect.x, left);
+    if (shown >= Math.min(CARD_READABLE_PX, view.rect.width)) return true;
+  }
+  return false;
+}
+
+function drawRowNamePill(
+  graphics: Graphics,
+  textLayer: Container,
+  row: PlaylistTrackRowPresentation,
+  name: string,
+): void {
+  const x = row.headerRect.x + row.headerRect.width + 6;
+  const y = row.rowRect.y + row.titleY + 8 - PILL_HEIGHT / 2;
+  graphics
+    .roundRect(x, y, name.length * NAME_CHAR_PX + PILL_PAD_X * 2, PILL_HEIGHT, 8)
+    .fill({ color: COLORS.panelStrong })
+    .stroke({ color: COLORS.rowLine, width: 1 });
+  addText(textLayer, name, x + PILL_PAD_X, y + 4, {
+    color: COLORS.text,
+    size: NAME_SIZE,
+    weight: "500",
+  });
+}
+
 export function drawTrackRows(
   graphics: Graphics,
   textLayer: Container,
@@ -322,6 +359,22 @@ export function drawTrackRows(
         row.rowRect.y + row.rowRect.height,
       )
       .stroke({ color: COLORS.rowLine, width: 1 });
+
+    if (row.headerLayout === "controls") {
+      const hovered = row.track.id === hoveredTrackId;
+      // The column is these controls: all of them, always, on every row.
+      drawMuteIcon(graphics, row.buttons.mute, muted);
+      drawLockIcon(graphics, row.buttons.lock, locked);
+      drawSoloIcon(graphics, row.buttons.solo, soloed);
+      drawReorderHandle(graphics, row.reorderHandleRect);
+      if (hovered && !row.isVirtual && !rowHasCardOnScreen(presentation, row.track.id)) {
+        const name =
+          metaSource?.get(row.track.id)?.title ??
+          (trackLabel ? trackLabel(row.track.label) : row.track.label);
+        if (name) drawRowNamePill(graphics, textLayer, row, name);
+      }
+      continue;
+    }
 
     drawRowGlyph(graphics, row.rowRect.y + row.titleY, muted);
     // Controls appear where they act: on the hovered / selected row, or

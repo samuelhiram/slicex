@@ -348,12 +348,13 @@ describe("MovementsPanel", () => {
     expect(plan.textContent).toBe("En tu plan");
     act(() => plan.click());
     expect(title()).toBe("Ingresos de tu plan");
-    expect(concepts()).toEqual(["Sueldo"]);
+    expect(concepts()).toEqual(["Sueldo", "Venta"]); // what was registered today is on the plan too
     // A figure over the plan list too (what it moves over the horizon), so
     // switching sections never shifts what is below.
     expect(figure()).toMatch(/^\$[\d,]+$/);
     expect(figure()).not.toBe("$0");
-    expect(caption()).toBe("1 ingreso en el año");
+    expect(caption()).toBe("2 ingresos en el año");
+    expect(panel().textContent).toContain("Ya pasó");
     act(() => button("Editar", panel()).click());
     expect(calls.items).toEqual(["sueldo"]);
     act(() => button("Ver", panel()).click());
@@ -362,7 +363,9 @@ describe("MovementsPanel", () => {
     expect(title()).toBe("Tarjetas de tu plan");
     expect(panel().textContent).toContain("Saldo · corte 5 · paga 15");
     act(() => button("Gastos", panel()).click());
-    expect(panel().textContent).toContain("No hay gastos en tu plan.");
+    expect(concepts()).toEqual(["Gasolina", "Viejo"]);
+    act(() => button("Préstamos", panel()).click());
+    expect(panel().textContent).toContain("No hay préstamos en tu plan.");
   });
 
   it("counts or not, from the list (one undo step)", () => {
@@ -373,9 +376,9 @@ describe("MovementsPanel", () => {
     expect(counts.checked).toBe(true);
     act(() => counts.click());
     expect(bridge.getItem("sueldo")?.enabled).toBe(false);
-    expect(caption()).toBe("1 ingreso en el año · 1 no cuenta");
-    // Excluded, it moves nothing.
-    expect(figure()).toBe("$0");
+    expect(caption()).toBe("2 ingresos en el año · 1 no cuenta");
+    // Excluded, it moves nothing: only the sale registered today.
+    expect(figure()).toBe("$1,200");
     act(() => bridge.core.undo());
     expect(bridge.getItem("sueldo")?.enabled).not.toBe(false);
   });

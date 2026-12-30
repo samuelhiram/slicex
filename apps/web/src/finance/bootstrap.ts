@@ -4,6 +4,8 @@
 // Pure apart from the bridge calls in applyRecCorrections.
 import {
   createExampleYearDocument,
+  happenedMovements,
+  itemOfMovement,
   rebuildHistory,
   rollForward,
   type ActualRecord,
@@ -12,6 +14,7 @@ import {
   type FinancialProjectionPoint,
   type ISODate,
   type LedgerEntry,
+  type Movement,
 } from "@slicex/core";
 import type { FinancialBridgeApi } from "./bridge-api";
 import type { FinancialTrackLayout } from "./mapping";
@@ -51,8 +54,15 @@ export function bootstrapPlan(today: ISODate, saved: SavedPlan | null): PlanBoot
   }
   const active = saved.branches.find((branch) => branch.id === saved.activeId) ?? saved.branches[0]!;
   let rec: RecState | null = null;
+  const reality = settleRegistered(active.doc, saved.movements ?? [], today);
   const branches = saved.branches.map((branch) => {
-    const doc = remembered(branch.doc, saved);
+    const known = remembered(branch.doc, saved);
+    // Recorded today before it was an object of the plan: on the timeline
+    // now. Its money is in today's figures already (nothing to book).
+    const doc =
+      reality.items.length > 0 && known.startDate === today
+        ? { ...known, items: [...known.items, ...reality.items] }
+        : known;
     if (doc.startDate >= today) return doc === branch.doc ? branch : { ...branch, doc };
     // Rolling forward leaves the days behind in the plan's memory.
     const rolled = rollForward(doc, today);
@@ -71,10 +81,43 @@ export function bootstrapPlan(today: ISODate, saved: SavedPlan | null): PlanBoot
   return {
     doc,
     layout: active.layout ?? null,
-    saved: { ...saved, activeId: active.id, branches, ledger },
+    saved: { ...saved, activeId: active.id, branches, ledger, movements: reality.journal },
     rec,
     firstVisit: false,
   };
+}
+
+/**
+ * Where each recorded movement lives today: the ones on the plan whose day
+ * was left behind go to the journal (rolling the plan forward takes them off
+ * the timeline); the journal's of today become items of the plan.
+ */
+function settleRegistered(
+  doc: FinancialDocument,
+  journal: readonly Movement[],
+  today: ISODate,
+): { journal: Movement[]; items: FinancialItem[] } {
+  const taken = new Set(doc.items.map((item) => item.id));
+  const items: FinancialItem[] = [];
+  const kept: Movement[] = [];
+  for (const movement of journal) {
+    const item =
+      doc.startDate === today && movement.date === today && !taken.has(movement.id)
+        ? itemOfMovement(movement, today)
+        : null;
+    if (item) items.push(item);
+    else kept.push(movement);
+  }
+  if (doc.startDate < today) {
+    const ids = new Set(kept.map((movement) => movement.id));
+    for (const movement of happenedMovements(doc)) {
+      let id = movement.id;
+      for (let n = 2; ids.has(id); n += 1) id = `${movement.id}-${n}`;
+      ids.add(id);
+      kept.push({ ...movement, id });
+    }
+  }
+  return { journal: kept, items };
 }
 
 /**

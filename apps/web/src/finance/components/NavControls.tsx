@@ -299,6 +299,8 @@ export const EDIT_GESTURES: ReadonlyArray<HelpRow> = [
   { keys: "Doble clic · Enter", what: "Abre el objeto para editarlo" },
   { keys: "Ctrl+V sobre una tarjeta", what: "Pega su estado de cuenta: actualiza saldo y compras" },
   { keys: "Dividir (C)", what: "Parte un objeto en dos el día que elijas, para cambiar el monto desde ahí. Shift: todos los de ese día" },
+  { keys: "Clic derecho en un objeto", what: "Lo borra (puedes deshacer)" },
+  { keys: "Doble clic derecho, sin soltar", what: "Excluye lo que cruces; si ya estaba excluido, vuelve a contar" },
   { keys: "Excluir (T)", what: "¿Y si no pasara? Lo saca de tus cifras sin borrarlo" },
 ];
 
@@ -308,6 +310,7 @@ export const SHORTCUTS: ReadonlyArray<HelpRow> = [
   { keys: "↑ ↓ con un objeto", what: "Lo cambia de línea (sus fechas no se mueven)" },
   { keys: "← → con un objeto", what: "Lo mueve de día si su candado está abierto; si no, mueve el día marcado" },
   { keys: "Shift+F10 · Menú", what: "Abre el menú del objeto seleccionado" },
+  { keys: "Ctrl+F", what: "Busca un objeto por nombre o monto y te lleva a él" },
   { keys: "Supr", what: "Borra lo seleccionado (puedes deshacer)" },
   { keys: "Ctrl+Z · Ctrl+Y", what: "Deshacer · rehacer" },
   { keys: "Mantén A", what: "Tu año sin el objeto bajo el cursor (también en su menú)" },

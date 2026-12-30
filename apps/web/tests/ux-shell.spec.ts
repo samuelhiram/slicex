@@ -112,7 +112,7 @@ function mountBar(
 
 const header = () => document.querySelector<HTMLElement>("header.fin-summary")!;
 const metric = (key: string) => document.querySelector<HTMLElement>(`[data-metric="${key}"]`)!;
-const toast = () => document.querySelector(".fin-toast")?.textContent ?? null;
+const toast = () => document.querySelector(".fin-notice")?.textContent ?? null;
 const shortDate = (iso: string) => formatDateShort(iso);
 
 // --- pure: the verdict and the exclusions -------------------------------------
@@ -268,7 +268,7 @@ describe("UX-26/57: alerts — one stable button, full names, the note outside t
     const first = menu.querySelector('[role="menuitem"]')!;
     const warning = bridge.getWarnings()[0]!;
     expect(first.textContent).toContain(`lo causa ${warning.name}`);
-    expect(first.textContent).toContain("Ver arreglos");
+    expect(first.textContent).toContain("Ir a ese día");
     expect(first.hasAttribute("title")).toBe(false);
   });
 });
@@ -353,7 +353,7 @@ describe("UX-18: the starting point looks editable, errors are visible, changes 
     key(cash(), "Enter");
     expect(bridge.getDocument().initialCash).toBe(15000);
     expect(toast()).toMatch(/^Liquidez hoy: \$12,000 → \$15,000\. /);
-    click(document.querySelector(".fin-toast__undo"));
+    click([...document.querySelectorAll(".fin-notice .fin-button")].find((b) => b.textContent === "Deshacer") ?? null);
     expect(bridge.getDocument().initialCash).toBe(12000);
   });
 

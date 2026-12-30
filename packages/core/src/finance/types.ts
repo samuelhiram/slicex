@@ -139,6 +139,20 @@ export interface FinancialItemBase {
    * of a date wins). Immutable like `ruleChanges`.
    */
   occurrenceEdits?: FinancialOccurrenceEdit[];
+  /**
+   * "Registrar": the plan's today when the person wrote down that this
+   * one-time income / expense / card purchase really happened. While its date
+   * is not after `recordedOn` it HAPPENED (`isHappened`, items.ts): its money
+   * is already in `initialCash` / its card's `balance`, so the projection
+   * emits nothing for it. Moved to a later date it is planned again.
+   */
+  recordedOn?: ISODate;
+  /** Local time it happened, "HH:MM" (24 h). The engine ignores it. */
+  time?: string;
+  /** Quick category ("Mandado"). The engine ignores it. */
+  category?: string;
+  /** The person's notes. The engine ignores them. */
+  notes?: string;
 }
 
 /** Adds `amount` to cash on every occurrence. */

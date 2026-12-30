@@ -24,7 +24,7 @@ async function sample(page: import("@playwright/test").Page, reload: number): Pr
       ) as HTMLElement | null;
       const canvas = surface?.querySelector("canvas") as HTMLCanvasElement | null;
       const status = document.querySelector(
-        ".playlist-shell__status",
+        '.fin-notice[data-kind="error"]',
       ) as HTMLElement | null;
       const toolbar = document.querySelector(
         ".playlist-shell__toolbar",

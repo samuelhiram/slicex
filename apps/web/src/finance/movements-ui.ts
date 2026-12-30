@@ -10,6 +10,8 @@ import {
   addMonths,
   applyMovementEffect,
   isEmptyMovementEffect,
+  movementEffect,
+  movementOfItem,
   ruleSegmentAt,
   withAmountInForce,
   type CreditCardItem,
@@ -263,23 +265,24 @@ export function localTimeOf(date: Date): string {
  */
 export function plannedFromCapture(
   draft: FinancialItem,
-  capture: { kind: MovementKind; amount: number; date: ISODate; concept: string; cardId?: string },
+  capture: Omit<Movement, "id">,
 ): FinancialItem {
-  const recurrence = { frequency: "once" as const, startDate: capture.date, endDate: capture.date };
+  const base = {
+    id: draft.id,
+    name: capture.concept,
+    amount: capture.amount,
+    recurrence: { frequency: "once" as const, startDate: capture.date, endDate: capture.date },
+    ...(capture.time !== undefined ? { time: capture.time } : {}),
+    ...(capture.category !== undefined ? { category: capture.category } : {}),
+    ...(capture.notes !== undefined ? { notes: capture.notes } : {}),
+  };
   if (capture.kind === "income") {
-    return { id: draft.id, kind: "income", name: capture.concept, amount: capture.amount, recurrence };
+    return { ...base, kind: "income" };
   }
   if (capture.cardId) {
-    return {
-      id: draft.id,
-      kind: "card-purchase",
-      name: capture.concept,
-      cardId: capture.cardId,
-      amount: capture.amount,
-      recurrence,
-    };
+    return { ...base, kind: "card-purchase", cardId: capture.cardId };
   }
-  return { id: draft.id, kind: "expense", name: capture.concept, amount: capture.amount, recurrence };
+  return { ...base, kind: "expense" };
 }
 
 /** The draft kind a future capture asks the bridge for. */
@@ -304,6 +307,11 @@ export function planTotal(items: readonly FinancialItem[], projection: Financial
   for (const item of items) if (item.enabled !== false) ids.add(item.id);
   let sum = 0;
   for (const point of projection.points) if (ids.has(point.itemId)) sum += point.cashDelta;
+  // What already happened has no event ahead, but it did move its money.
+  for (const item of items) {
+    const movement = item.enabled === false ? null : movementOfItem(item);
+    if (movement) sum += movementEffect(movement).cash;
+  }
   return Math.abs(sum);
 }
 

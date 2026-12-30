@@ -17,6 +17,7 @@ import {
   type OverlayKind,
 } from "../src/ui/use-overlay";
 import { AnnouncerProvider, useAnnounce, type AnnounceFn } from "../src/ui/announcer";
+import { Notice } from "../src/ui/notice";
 import {
   EffectLine,
   describePreviewEffect,
@@ -407,9 +408,9 @@ describe("AnnouncerProvider + useAnnounce", () => {
     render(h(AnnouncerProvider, { ...props, children: h(Child) }));
   }
   const region = () => document.querySelector<HTMLElement>('[role="status"][aria-live="polite"]');
-  const notice = () => document.querySelector<HTMLElement>(".fin-toast");
+  const notice = () => document.querySelector<HTMLElement>(".fin-notice");
   const buttonNamed = (name: string) =>
-    [...document.querySelectorAll<HTMLButtonElement>(".fin-toast button")].find(
+    [...document.querySelectorAll<HTMLButtonElement>(".fin-notice button")].find(
       (b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
     ) ?? null;
 
@@ -474,7 +475,7 @@ describe("AnnouncerProvider + useAnnounce", () => {
     mountProvider();
     act(() => announce({ message: "Uno", undo: () => {} }));
     act(() => announce({ message: "Dos" }));
-    expect(document.querySelectorAll(".fin-toast")).toHaveLength(1);
+    expect(document.querySelectorAll(".fin-notice")).toHaveLength(1);
     expect(notice()!.textContent).toContain("Dos");
     expect(buttonNamed("Deshacer")).toBeNull();
   });
@@ -563,6 +564,95 @@ describe("AnnouncerProvider + useAnnounce", () => {
     render(h(Lone));
     expect(() => outsideAnnounce!({ message: "Nada" })).not.toThrow();
     expect(region()).toBeNull();
+  });
+});
+
+// --- one notice at a time ---------------------------------------------------------
+
+describe("Notice: one surface, one at a time, the most important first", () => {
+  const ref = React.createRef<AnnounceFn | null>() as React.RefObject<AnnounceFn | null>;
+  const shown = () => [...document.querySelectorAll<HTMLElement>(".fin-notice")];
+  const kinds = () => shown().map((el) => el.dataset.kind);
+  const press = (name: string) => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>(".fin-notice button")].find(
+      (b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+    );
+    if (!button) throw new Error(`no "${name}"`);
+    act(() => button.click());
+  };
+  const welcome = h(Notice, { key: "w", kind: "welcome", onClose: () => {}, children: "Año de ejemplo" });
+  const hint = h(Notice, {
+    key: "h",
+    kind: "hint",
+    say: "Con un objeto",
+    onClose: () => {},
+    children: "Con un objeto",
+  });
+  const mode = (name: string, run = () => {}) =>
+    h(Notice, {
+      key: "m",
+      kind: "mode",
+      say: name,
+      exit: { label: "Salir", coveredLabel: `Salir de ${name}`, run },
+      children: name,
+    });
+  const show = (...notices: React.ReactElement[]) =>
+    render(h(AnnouncerProvider, { announceRef: ref, children: notices }));
+  const spoken = () => document.querySelector('[role="status"]')!.textContent;
+
+  it("the three of the bug report at once: only the result shows; closing it brings the next", () => {
+    show(hint, welcome);
+    expect(kinds()).toEqual(["welcome"]);
+    // A hint that is waiting is not spoken either.
+    expect(spoken()).toBe("");
+    act(() => ref.current?.({ message: "Registrado: −$5,000 Mandado." }));
+    expect(kinds()).toEqual(["result"]);
+    press("Cerrar aviso");
+    expect(kinds()).toEqual(["welcome"]);
+    show(hint);
+    expect(kinds()).toEqual(["hint"]);
+    expect(spoken()).toBe("Con un objeto");
+  });
+
+  it("a result over a tool's mode keeps the way out of the tool", () => {
+    const leave = vi.fn();
+    show(mode("Borrar", leave), welcome);
+    expect(kinds()).toEqual(["mode"]);
+    act(() => ref.current?.({ message: "Borrado: Gasto", undo: () => {} }));
+    expect(kinds()).toEqual(["result"]);
+    press("Salir de Borrar");
+    expect(leave).toHaveBeenCalledTimes(1);
+    show(welcome);
+    expect(kinds()).toEqual(["result"]);
+    expect(shown()[0]!.textContent).not.toContain("Salir");
+  });
+
+  it("picking a tool replaces the last result, for good", () => {
+    show(welcome);
+    act(() => ref.current?.({ message: "Guardado" }));
+    show(welcome, mode("Borrar"));
+    expect(kinds()).toEqual(["mode"]);
+    expect(spoken()).toBe("Borrar");
+    act(() => ref.current?.({ message: "Borrado: Gasto" }));
+    show(welcome, mode("Dividir"));
+    expect(kinds()).toEqual(["mode"]);
+    show(welcome);
+    expect(kinds()).toEqual(["welcome"]);
+  });
+
+  it("an error goes first and is an alert", () => {
+    show(welcome, h(Notice, { key: "e", kind: "error", children: "Falló" }));
+    act(() => ref.current?.({ message: "Guardado" }));
+    expect(kinds()).toEqual(["error"]);
+    expect(shown()[0]!.getAttribute("role")).toBe("alert");
+  });
+
+  it("renders in the slot", () => {
+    const slot = document.createElement("div");
+    document.body.appendChild(slot);
+    render(h(AnnouncerProvider, { slot, children: welcome }));
+    expect(slot.querySelector(".fin-notice")).not.toBeNull();
+    expect(shown()).toHaveLength(1);
   });
 });
 

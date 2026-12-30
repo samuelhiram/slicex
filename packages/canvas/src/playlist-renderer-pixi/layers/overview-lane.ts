@@ -366,8 +366,8 @@ export function createOverviewLaneLayer(
     const head = presentation.layout.overviewHeaderRect;
     const laneBottom = lane.y + lane.height;
     const right = lane.x + lane.width;
-    plotTop = lane.y + Math.min(PLOT_PAD_TOP, lane.height * 0.25);
-    plotBottom = laneBottom - Math.min(PLOT_PAD_BOTTOM, lane.height * 0.15);
+    plotTop = lane.y + Math.min(PLOT_PAD_TOP, lane.height * 0.15);
+    plotBottom = laneBottom - Math.min(PLOT_PAD_BOTTOM, lane.height * 0.1);
     plotData = data && lane.width > 0 ? data : null;
 
     g.rect(head.x, head.y, head.width, head.height).fill({
@@ -550,16 +550,24 @@ export function createOverviewLaneLayer(
       }
     }
 
-    // 5. Labels, above the curves (and the horizon shade): the fixed ones
-    // (threshold names at the left edge, scale extents at the right) claim
-    // their boxes first, then every pin, then the annotation pills, which
-    // avoid all of them. Rebuild-time only.
+    // 5. Labels, above the curves (and the horizon shade). Each avoids what
+    // was placed before it, most useful first: the pins, the scale extents
+    // (right edge), the annotation pills, the threshold names (left edge).
+    // Rebuild-time only.
     placedLabels.length = 0;
     // The host's control at the top-left: every label goes round it.
     const corner = data.corner;
     if (corner) placedLabels.push(lane.x, lane.y, corner.width, corner.height);
-    drawFixedLabels(g, text, lane, data);
+    // The pins claim their boxes before any label: none hides one.
     const annotations = data.annotations;
+    for (let i = 0; i < annotations.length; i += 1) {
+      const annotation = annotations[i]!;
+      const x = xOf(annotation.beat);
+      if (x < lane.x - PIN_RADIUS || x > right + PIN_RADIUS) continue;
+      const y = clampNumber(yOf(annotation.value), plotTop, plotBottom);
+      placedLabels.push(x - PIN_RADIUS - 1, y - PIN_RADIUS - 1, PIN_RADIUS * 2 + 2, PIN_RADIUS * 2 + 2);
+    }
+    drawScaleLabels(g, text, lane, data);
     for (let i = 0; i < annotations.length; i += 1) {
       const annotation = annotations[i]!;
       const x = xOf(annotation.beat);
@@ -568,7 +576,6 @@ export function createOverviewLaneLayer(
       g.circle(x, y, PIN_RADIUS)
         .fill({ color: annotationColor(annotation, data.colors) })
         .stroke({ color: COLORS.overviewBackground, width: 2 });
-      placedLabels.push(x - PIN_RADIUS - 1, y - PIN_RADIUS - 1, PIN_RADIUS * 2 + 2, PIN_RADIUS * 2 + 2);
     }
     for (let i = 0; i < annotations.length; i += 1) {
       const annotation = annotations[i]!;
@@ -579,14 +586,12 @@ export function createOverviewLaneLayer(
       const y = clampNumber(yOf(annotation.value), plotTop, plotBottom);
       const color = annotationColor(annotation, data.colors);
       const width = label.length * LABEL_CHAR_PX + 14;
-      const labelX = clampNumber(
-        x - width / 2,
-        // Right of the host's corner control (never dropped for it).
-        lane.x + (corner ? corner.width + 4 : 2),
-        Math.max(lane.x + 2, right - width - 2),
-      );
+      // Right of the host's corner control (never dropped for it).
+      const minX = lane.x + (corner ? corner.width + 4 : 2);
+      let labelX = clampNumber(x - width / 2, minX, Math.max(lane.x + 2, right - width - 2));
       // The top band first (a second row when two pills meet), as long as
-      // it stays clear of its own pin; else next to the pin as before.
+      // it stays clear of its own pin; else over or under the pin; else (a
+      // slim lane has no room for either) beside it, never out of the lane.
       const row0 = lane.y + PILL_TOP_PAD;
       const row1 = row0 + PILL_HEIGHT + PILL_ROW_GAP;
       const clearOfPin = (top: number): boolean => top + PILL_HEIGHT + 4 <= y - PIN_RADIUS;
@@ -594,12 +599,24 @@ export function createOverviewLaneLayer(
       if (clearOfPin(row0) && isFree(labelX, row0, width, PILL_HEIGHT)) labelY = row0;
       else if (clearOfPin(row1) && isFree(labelX, row1, width, PILL_HEIGHT)) labelY = row1;
       else {
-        const above =
-          y - PILL_HEIGHT - 6 >= lane.y + 1 ? y - PILL_HEIGHT - 6 : y + 6;
-        const below =
-          y + 6 + PILL_HEIGHT <= lane.y + lane.height ? y + 6 : above;
-        if (isFree(labelX, above, width, PILL_HEIGHT)) labelY = above;
-        else if (isFree(labelX, below, width, PILL_HEIGHT)) labelY = below;
+        const above = y - PILL_HEIGHT - 6;
+        const below = y + 6;
+        const laneBottom = lane.y + lane.height;
+        if (above >= lane.y + 1 && isFree(labelX, above, width, PILL_HEIGHT)) labelY = above;
+        else if (below + PILL_HEIGHT <= laneBottom && isFree(labelX, below, width, PILL_HEIGHT)) {
+          labelY = below;
+        } else {
+          const beside = clampNumber(y - PILL_HEIGHT / 2, lane.y + 2, laneBottom - PILL_HEIGHT - 2);
+          const after = x + PIN_RADIUS + 6;
+          const before = x - PIN_RADIUS - 6 - width;
+          if (after + width <= right - 2 && isFree(after, beside, width, PILL_HEIGHT)) {
+            labelX = after;
+            labelY = beside;
+          } else if (before >= minX && isFree(before, beside, width, PILL_HEIGHT)) {
+            labelX = before;
+            labelY = beside;
+          }
+        }
       }
       if (Number.isNaN(labelY)) continue;
       placedLabels.push(labelX, labelY, width, PILL_HEIGHT);
@@ -622,28 +639,35 @@ export function createOverviewLaneLayer(
         weight: "600",
       });
     }
+    drawThresholdLabels(g, text, lane, data);
   }
 
   // True when [x, x + width] × [y, y + height] (plus a 4px gap) overlaps no
   // box placed in this rebuild.
   function isFree(x: number, y: number, width: number, height: number): boolean {
+    return nextFreeX(x, y, width, height) === x;
+  }
+
+  // The x just past the first placed box in the way (x itself if none is).
+  function nextFreeX(x: number, y: number, width: number, height: number): number {
     for (let i = 0; i < placedLabels.length; i += 4) {
+      const boxRight = placedLabels[i]! + placedLabels[i + 2]! + 4;
       if (
-        x < placedLabels[i]! + placedLabels[i + 2]! + 4 &&
+        x < boxRight &&
         x + width + 4 > placedLabels[i]! &&
         y < placedLabels[i + 1]! + placedLabels[i + 3]! &&
         y + height > placedLabels[i + 1]!
       ) {
-        return false;
+        return boxRight;
       }
     }
-    return true;
+    return x;
   }
 
-  // Threshold names (left edge, next to their dashed line) and the scale
-  // extents (right edge), each on a small backing in the lane colour so the
-  // series or the horizon shade never runs through the text.
-  function drawFixedLabels(
+  // Threshold names (left edge, next to their dashed line), on a small
+  // backing in the lane colour so the series or the horizon shade never runs
+  // through the text (the scale's labels too).
+  function drawThresholdLabels(
     g: Graphics,
     text: Container,
     lane: { x: number; y: number; width: number; height: number },
@@ -659,8 +683,12 @@ export function createOverviewLaneLayer(
       const width = threshold.label.length * LABEL_CHAR_PX + 8;
       // Right of the host's corner control when it would sit under it.
       const corner = data.corner;
-      const x =
+      let x =
         corner && y < lane.y + corner.height ? lane.x + corner.width + 4 : lane.x + 4;
+      // Past whatever is already there (a pin, a pill); with no room left
+      // the dashed line goes without its name.
+      for (let next = nextFreeX(x, y, width, 14); next !== x; next = nextFreeX(x, y, width, 14)) x = next;
+      if (x + width > right - 4) continue;
       g.roundRect(x, y, width, 14, 4).fill({
         color: COLORS.overviewBackground,
         alpha: 0.88,
@@ -672,6 +700,17 @@ export function createOverviewLaneLayer(
       });
       placedLabels.push(x, y, width, 14);
     }
+  }
+
+  // The scale extents and the guides' amounts (right edge).
+  function drawScaleLabels(
+    g: Graphics,
+    text: Container,
+    lane: { x: number; y: number; width: number; height: number },
+    data: PlaylistOverviewData,
+  ): void {
+    const laneBottom = lane.y + lane.height;
+    const right = lane.x + lane.width;
     if (data.scaleLabels !== false && scale.dataMax > scale.dataMin) {
       const format = data.formatValue ?? defaultFormatValue;
       const topY = clampNumber(yOf(scale.dataMax) - 7, lane.y + 1, laneBottom - 15);

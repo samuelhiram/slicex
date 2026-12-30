@@ -425,6 +425,12 @@ export interface PlaylistMetrics {
    */
   rulerSingleRow?: boolean;
   trackHeaderWidth: number;
+  /**
+   * The header column holds each row's controls and nothing else: no name,
+   * subtitle or meter (the cards already carry them). The toggles and the
+   * grip share one line at the top and always show. Default false.
+   */
+  trackHeaderControlsOnly?: boolean;
   trackHeight: number;
   trackMinHeight: number;
   trackMaxHeight: number;

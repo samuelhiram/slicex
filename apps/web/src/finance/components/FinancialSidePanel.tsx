@@ -1,8 +1,8 @@
-// "Comparar y pagar deudas" (UX audit 2026-11-11, UX-47 — was "Análisis"):
-// a rail with "Probar cambios" (trial future + comparison between futures)
-// and the avalanche. ONE toggle button with `aria-expanded`, always mounted
+// "Simular" (UX audit 2026-11-11, UX-47 — was "Análisis", then "Comparar y
+// pagar deudas"): a rail with "Copia temporal" (trial future + comparison
+// between futures) and the avalanche, simulated in that copy. ONE toggle button with `aria-expanded`, always mounted
 // (UX-27: opening / closing never drops the focus): a button of the header
-// bar ("Pagar deudas", placement "header") or, standalone, a tab in the
+// bar (placement "header") or, standalone, a tab in the
 // money lane's header cell. Open, the rail renders in `slot` — a column BESIDE the stage — so
 // it pushes the canvas (the renderer's ResizeObserver follows) instead of
 // covering the row headers; without a slot it overlays the stage as before.
@@ -19,7 +19,7 @@ import { ScenarioPanel } from "./ScenarioPanel";
 
 export interface FinancialSidePanelProps {
   bridge: FinancialBridgeApi;
-  /** The plan's futures ("Probar cambios" lives there). */
+  /** The plan's futures ("Copia temporal" lives there). */
   futures?: Futures | null;
   today?: ISODate;
   /** Start expanded (default false, like the inspector). */
@@ -30,14 +30,8 @@ export interface FinancialSidePanelProps {
   placement?: "header" | "lane";
 }
 
-export const SIDE_PANEL_TITLE = "Comparar y pagar deudas";
-/**
- * The collapsed toggle's visible name. It shares the "Caja" title row of the
- * 216 px lane header (the readout fills the rows below at every density), so
- * the full title would touch "Caja"; the short task name leaves it room. The
- * open rail's heading and the tooltip keep the full wording.
- */
-export const SIDE_PANEL_TAB_LABEL = "Pagar deudas";
+/** The rail's heading and its toggle's visible name. */
+export const SIDE_PANEL_TITLE = "Simular";
 
 export function FinancialSidePanel({
   bridge,
@@ -91,14 +85,14 @@ export function FinancialSidePanel({
       </header>
       <div className="fin-side__body">
         <ScenarioPanel bridge={bridge} futures={futures} today={today} />
-        <DebtStrategyPanel bridge={bridge} />
+        <DebtStrategyPanel bridge={bridge} futures={futures} today={today} />
       </div>
     </aside>
   ) : null;
 
   const title = open
     ? `Cerrar ${SIDE_PANEL_TITLE.toLowerCase()}`
-    : `${SIDE_PANEL_TITLE}: probar cambios sin tocar tu plan y decidir qué deuda pagar`;
+    : `${SIDE_PANEL_TITLE}: prueba cambios en una copia temporal o ve qué deuda pagar primero, sin tocar tu plan`;
   if (placement === "header") {
     return (
       <>
@@ -112,10 +106,9 @@ export function FinancialSidePanel({
           title={title}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="2" y="3.5" width="12" height="9" rx="2" />
-            <path d="M2 6.5h12M4.5 10h3" />
+            <path d="M6 2h4M6.5 2v4.2L3.2 12a1.3 1.3 0 0 0 1.1 2h7.4a1.3 1.3 0 0 0 1.1-2L9.5 6.2V2M5 10h6" />
           </svg>
-          <span className="fin-side__tab-label">{SIDE_PANEL_TAB_LABEL}</span>
+          <span className="fin-side__tab-label">{SIDE_PANEL_TITLE}</span>
         </button>
         {panel && slot ? createPortal(panel, slot) : panel}
       </>
@@ -137,7 +130,7 @@ export function FinancialSidePanel({
           <span className="fin-side__tab-arrow" aria-hidden="true">
             {open ? "◀" : "▶"}
           </span>
-          <span className="fin-side__tab-label">{SIDE_PANEL_TAB_LABEL}</span>
+          <span className="fin-side__tab-label">{SIDE_PANEL_TITLE}</span>
         </button>
       </div>
       {panel && slot ? createPortal(panel, slot) : panel}

@@ -1,7 +1,6 @@
 // Waves 2–3 on the bridge:
 //   - debts end where they're paid off; dragging that end is a goal-seek;
 //   - amount by hand (vertical drag) = one undo entry;
-//   - valleys explained + fixes;
 //   - previews (without an item / with a draft / another future), comparison
 //     ghost, the switch morph;
 //   - sessions: load a document, export / import with its own undo history.
@@ -199,39 +198,6 @@ describe("amount by hand", () => {
     expect(bridge.levelDrag("card", "start", 0)).toBe("Pagas el total de cada estado de cuenta");
     expect(bridge.levelDrag("card", "move", 80)).toBeNull();
     expect((bridge.getItem("card") as CreditCardItem).paymentAmount).toBe(1000);
-  });
-});
-
-describe("valleys explain and fix themselves", () => {
-  it("demo: the 27-nov valley has causes and a fix that removes it", () => {
-    const doc = createDemoFinancialDocument(START);
-    const { bridge } = setup(doc);
-    const warnings = bridge.getWarnings();
-    expect(warnings.length).toBeGreaterThan(0);
-    const day = beatOf(doc, warnings[0]!.date);
-    const insight = bridge.valleyAt(day)!;
-    expect(insight).not.toBeNull();
-    expect(insight.explanation.causes.length).toBeGreaterThan(0);
-    expect(insight.fixes.length).toBeGreaterThan(0);
-    expect(bridge.valleyAt(day)).toBe(insight); // cached per revision
-    expect(bridge.valleyAt(0)).toBeNull();
-    const fix = insight.fixes[0]!;
-    expect(bridge.applyValleyFix(fix)).toBe(true);
-    const after = bridge.getWarnings();
-    expect(after.some((w) => w.startDate === warnings[0]!.startDate)).toBe(false);
-  });
-
-  it("highlight repaints (listeners) without a revision bump", () => {
-    const { bridge } = setup();
-    const listener = vi.fn();
-    bridge.subscribe(listener);
-    const revision = bridge.getRevision();
-    bridge.setHighlight(["sal"]);
-    expect(bridge.isHighlighted("sal")).toBe(true);
-    expect(listener).toHaveBeenCalledTimes(1);
-    bridge.setHighlight(["sal"]);
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(bridge.getRevision()).toBe(revision);
   });
 });
 

@@ -105,12 +105,18 @@ export type PlaylistEditEvent =
       deltaTracks: number;
     }
   | {
-      // A mute sweep (the Mute tool, or the right button with rightButton
-      // "mute") changed these clips; muted[i] is clipIds[i]'s new state.
+      // A mute sweep (the Mute tool, or the right button's silencer) changed these clips; muted[i] is clipIds[i]'s new state.
       kind: "mute";
       clipIds: string[];
       labels: string[];
       muted: boolean[];
+    }
+  | {
+      // rightButton "delete": the clips a right click had just deleted are
+      // back, because it was the first half of a double one.
+      kind: "restore";
+      clipIds: string[];
+      labels: string[];
     };
 
 /** Clips a gesture in progress WILL affect on release (delete / slice). */
@@ -264,7 +270,13 @@ export interface PlaylistInteractionOptions {
   // is the Mute tool's and every clip it crosses flips (muted ⇄ not; once
   // per sweep), one undo entry, reported as a "mute" edit; no menu. The
   // Zoom tool keeps "right button zooms out"; a row header keeps its menu.
-  rightButton?: "tool" | "menu" | "mute";
+  // "delete": a click on a clip deletes it on release (let go off it: no);
+  // a double click, its second press held, is the silencer of "mute",
+  // anywhere over the timeline — on a clip, the first click's deletion is
+  // taken back first (a "restore" edit). A click on empty space: nothing.
+  rightButton?: "tool" | "menu" | "mute" | "delete";
+  // The right button's silencer starts / ends (e.g. to say so on screen).
+  onSilencer?: (active: boolean) => void;
 }
 
 // Keyboard object roving (Alt+← / Alt+→): clips in date order, then row,
@@ -401,9 +413,15 @@ function setCursor(
     return;
   }
 
+  // The right-button click deletes whatever the tool: Delete's cursor.
+  if (active?.kind === "delete-drag" && active.onlyClipId !== undefined) {
+    host.style.cursor = cursors?.delete ?? getTool("delete").cursor;
+    return;
+  }
+
   if (
     active?.kind === "paint-drag" ||
-    active?.kind === "delete-drag" ||
+    (active?.kind === "delete-drag" && active.onlyClipId === undefined) ||
     active?.kind === "slip-drag" ||
     active?.kind === "slice-drag"
   ) {
@@ -835,6 +853,8 @@ export function createPlaylistInteractionController(
   const lockHints = clipTimeLock?.hints;
   const rightButtonMenu = options.rightButton === "menu";
   const rightButtonMute = options.rightButton === "mute";
+  const rightButtonDelete = options.rightButton === "delete";
+  const onSilencer = options.onSilencer;
   const hoverCardDelayMs = options.hoverCardDelayMs;
   const hoverTimeIndicator = options.hoverTimeIndicator === true;
   const clickToCreate = options.clickToCreate === true;
@@ -1255,6 +1275,55 @@ export function createPlaylistInteractionController(
     return lastPressCount;
   };
 
+  // Right presses, counted apart (rightButton "delete"): the second one in
+  // the same place is the silencer. And what the click before it deleted,
+  // with the undo position right after: taken back only while it is still
+  // the last change.
+  let rightPressTime = Number.NEGATIVE_INFINITY;
+  let rightPressX = 0;
+  let rightPressY = 0;
+  let rightDeleted: { ids: string[]; labels: string[]; token: unknown } | null = null;
+  const isSecondRightPress = (event: PointerEvent, point: PlaylistPoint): boolean => {
+    const second =
+      event.timeStamp - rightPressTime <= DOUBLE_CLICK_MS &&
+      Math.abs(point.x - rightPressX) <= DOUBLE_CLICK_SLOP_PX &&
+      Math.abs(point.y - rightPressY) <= DOUBLE_CLICK_SLOP_PX;
+    rightPressTime = event.timeStamp;
+    rightPressX = point.x;
+    rightPressY = point.y;
+    return second;
+  };
+  const takeBackRightDelete = (): void => {
+    const deleted = rightDeleted;
+    rightDeleted = null;
+    if (!deleted || core.historyToken() !== deleted.token || !core.undo()) return;
+    onEdit?.({ kind: "restore", clipIds: deleted.ids, labels: deleted.labels });
+  };
+
+  // The silencer: every clip the pointer enters flips, from this press on.
+  const startSilencer = (event: PointerEvent, point: PlaylistPoint, clip: import("../playlist-core").PlaylistClip | null): void => {
+    const touchedClipIds = new Set<string>();
+    const changed = new Map<string, boolean>();
+    core.beginGesture();
+    if (clip) {
+      touchedClipIds.add(clip.id);
+      changed.set(clip.id, clip.muted === true);
+      core.setClipsMuted([clip.id], clip.muted !== true);
+    }
+    activeGesture = {
+      kind: "mute-drag",
+      pointerId: event.pointerId,
+      lastPoint: { ...point },
+      muted: true,
+      toggle: true,
+      touchedClipIds,
+      changed,
+    };
+    host.setPointerCapture?.(event.pointerId);
+    setCursor(host, null, activeGesture, core.getState().tool, toolCursors);
+    onSilencer?.(true);
+  };
+
   const handlePointerDown = (event: PointerEvent): void => {
     host.focus();
     // A new press always takes over: no glide / momentum fights the hand.
@@ -1385,25 +1454,41 @@ export function createPlaylistInteractionController(
           hit.kind === "automation-body" ||
           hit.kind === "empty")
       ) {
-        const touchedClipIds = new Set<string>();
-        const changed = new Map<string, boolean>();
-        core.beginGesture();
-        if (hit.kind !== "empty") {
-          touchedClipIds.add(hit.clip.id);
-          changed.set(hit.clip.id, hit.clip.muted === true);
-          core.setClipsMuted([hit.clip.id], hit.clip.muted !== true);
+        startSilencer(event, point, hit.kind === "empty" ? null : hit.clip);
+        event.preventDefault();
+        return;
+      }
+
+      // "delete": a click deletes the clip, a double one is the silencer.
+      if (
+        rightButtonDelete &&
+        (hit.kind === "clip" ||
+          hit.kind === "resize-left" ||
+          hit.kind === "resize-right" ||
+          hit.kind === "automation-body" ||
+          hit.kind === "empty")
+      ) {
+        if (isSecondRightPress(event, point)) {
+          takeBackRightDelete();
+          const under = hitAt(point, menuHitOptions);
+          startSilencer(event, point, "clip" in under ? under.clip : null);
+        } else {
+          rightDeleted = null;
+          if (hit.kind !== "empty") {
+            core.beginGesture();
+            reportPending("delete", [hit.clip.id]);
+            activeGesture = {
+              kind: "delete-drag",
+              pointerId: event.pointerId,
+              lastPoint: { ...point },
+              deletedClipIds: new Set([hit.clip.id]),
+              deferred: true,
+              onlyClipId: hit.clip.id,
+            };
+            host.setPointerCapture?.(event.pointerId);
+            setCursor(host, hit, activeGesture, state.tool, toolCursors);
+          }
         }
-        activeGesture = {
-          kind: "mute-drag",
-          pointerId: event.pointerId,
-          lastPoint: { ...point },
-          muted: true,
-          toggle: true,
-          touchedClipIds,
-          changed,
-        };
-        host.setPointerCapture?.(event.pointerId);
-        setCursor(host, hit, activeGesture, state.tool, toolCursors);
         event.preventDefault();
         return;
       }
@@ -2579,6 +2664,24 @@ export function createPlaylistInteractionController(
       return;
     }
 
+    if (gesture.kind === "delete-drag" && gesture.onlyClipId !== undefined) {
+      // Marked while the pointer is on it, like a button.
+      const rect = core.getPresentation().clipViewsById.get(gesture.onlyClipId)?.rect;
+      const inside =
+        rect !== undefined &&
+        point.x >= rect.x &&
+        point.x <= rect.x + rect.width &&
+        point.y >= rect.y &&
+        point.y <= rect.y + rect.height;
+      if (inside !== gesture.deletedClipIds.has(gesture.onlyClipId)) {
+        if (inside) gesture.deletedClipIds.add(gesture.onlyClipId);
+        else gesture.deletedClipIds.clear();
+        reportPending("delete", [...gesture.deletedClipIds]);
+      }
+      event.preventDefault();
+      return;
+    }
+
     if (gesture.kind === "delete-drag") {
       const ids = clipIdsTouchedBySegment(
         core,
@@ -2781,6 +2884,10 @@ export function createPlaylistInteractionController(
       reportPending(null, []);
     }
 
+    // What the host hears of a sweep, told once its undo step exists (below):
+    // a host that offers "Deshacer" ties the offer to that step.
+    let report: PlaylistEditEvent | null = null;
+
     // Mute sweep: the host hears what changed (a locked row kept its own;
     // a clip flipped back to how it was is not news).
     if (activeGesture.kind === "mute-drag" && onEdit && activeGesture.changed.size > 0) {
@@ -2798,7 +2905,7 @@ export function createPlaylistInteractionController(
           states.push(now);
         }
       }
-      if (ids.length > 0) onEdit({ kind: "mute", clipIds: ids, labels, muted: states });
+      if (ids.length > 0) report = { kind: "mute", clipIds: ids, labels, muted: states };
     }
 
     // Delete sweep: deferred = delete everything marked now (inside the
@@ -2814,14 +2921,14 @@ export function createPlaylistInteractionController(
         const gone = ids.filter((id) => !after.has(id));
         reportPending(null, []);
         if (gone.length > 0) {
-          onEdit?.({
-            kind: "delete",
-            clipIds: gone,
-            labels: gone.map((id) => labelById.get(id) ?? ""),
-          });
+          const labels = gone.map((id) => labelById.get(id) ?? "");
+          report = { kind: "delete", clipIds: gone, labels };
+          if (activeGesture.onlyClipId !== undefined) {
+            rightDeleted = { ids: gone, labels, token: null };
+          }
         }
       } else if (marked.length > 0 && onEdit) {
-        onEdit({ kind: "delete", clipIds: marked, labels: [] });
+        report = { kind: "delete", clipIds: marked, labels: [] };
       }
     }
 
@@ -2840,6 +2947,10 @@ export function createPlaylistInteractionController(
       activeGesture.kind === "marker-drag"
     ) {
       core.endGesture();
+      // The undo step exists from here on.
+      if (rightDeleted && activeGesture.kind === "delete-drag") rightDeleted.token = core.historyToken();
+      if (report) onEdit?.(report);
+      if (activeGesture.kind === "mute-drag" && activeGesture.toggle) onSilencer?.(false);
     }
 
     // F3: every gesture that emitted overlay state during the drag must
@@ -3491,6 +3602,10 @@ export function createPlaylistInteractionController(
   };
 
   const handlePointerCancel = (event: PointerEvent): void => {
+    // The system took the pointer: that was not a click.
+    if (activeGesture?.kind === "delete-drag" && activeGesture.onlyClipId !== undefined) {
+      activeGesture.deletedClipIds.clear();
+    }
     touchTracker.handlePointerCancel(event);
     endGesture(event);
   };

@@ -140,14 +140,10 @@ function createFakeBridge(initial: FinancialDocument) {
     getOverviewData: () => null,
     getDragAnnotation: () => null,
     getTrackMeta: () => null,
-    isHighlighted: () => false,
     canExtend: () => true,
     getDayDetail: () => null,
     getTrackLayout: () => ({ tracks: [], placement: {} }),
     levelDrag: () => null,
-    valleyAt: () => null,
-    applyValleyFix: vi.fn(() => false),
-    setHighlight: vi.fn(),
     setPreview: vi.fn((next: FinancialPreview | null) => {
       preview = next;
     }),

@@ -20,8 +20,6 @@ import type {
   MovementEffect,
   OccurrenceEditRequest,
   UpcomingPayment,
-  ValleyExplanation,
-  ValleyFix,
 } from "@slicex/core";
 import type {
   PlaylistClipContent,
@@ -52,13 +50,6 @@ export interface PreviewEffect {
   minAfterDate: ISODate;
   finalBefore: number;
   finalAfter: number;
-}
-
-/** A valley (episode below the reserve), why it happens and how to fix it. */
-export interface ValleyInsight {
-  warning: LiquidityWarning;
-  explanation: ValleyExplanation;
-  fixes: ValleyFix[];
 }
 
 /** Where a new item should go: a row of the playlist (endless rows included). */
@@ -177,8 +168,6 @@ export interface FinancialBridgeApi {
   getDragAnnotation(): PlaylistDragAnnotation | null;
   /** Track header subtitle + yearly-impact meter. */
   getTrackMeta(trackId: string): PlaylistTrackMeta | null;
-  /** Host highlight of a clip (e.g. it causes the valley being inspected). */
-  isHighlighted(clipId: string): boolean;
   /**
    * Lines of a clip's info card (hover / tap): kind and amount with its
    * cadence, next payment, how it ends. "
@@ -216,12 +205,6 @@ export interface FinancialBridgeApi {
     deltaY: number,
     fine?: boolean,
   ): string | null;
-  /** The valley the day falls in, explained, with up to 3 fixes (cached per revision). */
-  valleyAt(day: number): ValleyInsight | null;
-  /** Applies a fix (one undo entry). */
-  applyValleyFix(fix: ValleyFix): boolean;
-  /** Clips to emphasise (e.g. the causes of a valley); null clears. */
-  setHighlight(itemIds: readonly string[] | null): void;
 
   // --- Wave 3: futures
 

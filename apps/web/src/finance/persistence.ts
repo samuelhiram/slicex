@@ -19,7 +19,7 @@ export interface SavedBranch {
   doc: FinancialDocument;
   /** The playlist rows of this future (empty ones too) and who sits where. */
   layout?: FinancialTrackLayout | null;
-  /** "Probar cambios" (UX-21): the future this temporary trial was made from. */
+  /** "Copia temporal" (UX-21): the future this temporary trial was made from. */
   trialOf?: string;
 }
 

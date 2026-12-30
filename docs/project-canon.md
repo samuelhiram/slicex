@@ -156,15 +156,31 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     historial se mueve más allá de su cambio (Ctrl+Z, otra edición), porque desharía otra cosa
     (`AnnouncerProvider history`, `PlaylistCore.historyToken()`); el mensaje queda. Bajo
     1670 px, donde se oculta el calendario de la lectura del día, el rótulo dice la fecha
-    ("CAJA · 23 ENE", en acento si sigue al puntero). El aviso de herramienta / primera
-    selección vive en la pila de banners (una fila arriba, a la derecha): nunca se enciman; se
-    calla mientras la tarjeta de un pago está abierta. En ventanas ≤ 639 px de ancho la
+    ("CAJA · 23 ENE", en acento si sigue al puntero). La pista de
+    primera selección se calla mientras la tarjeta de un pago está abierta. En ventanas ≤ 639 px de ancho la
     columna de nombres mide 132 px (`NARROW_HEADER_WIDTH`, al montar). La tarjeta de pago
     rechaza texto que no es monto (antes cerraba sin avisar). En "En tu plan": "Cada lunes ·
     Sin fin" juntos y "Próximo 23 nov: −$1,200" sin partir fecha y monto.
+  - *Columna de solo controles (a prueba, 2026-12-29):* la columna izquierda ya no repite el
+    nombre ni el impacto anual (los dice cada tarjeta): mide 120 px (antes 216) a cualquier
+    ancho de ventana y lleva una sola fila de controles, los cuatro siempre visibles (ojo,
+    candado, enfoque y asa). Si ningún objeto de la línea está a
+    la vista, el hover sobre la columna muestra su nombre. La esquina y la celda de la Caja
+    quedan solo con botones. Motor: `PlaylistMetrics.trackHeaderControlsOnly`. **Volver
+    atrás:** `HEADER_COLUMN = "names"` en `apps/web/src/finance/shell-metrics.ts`; con eso
+    vuelve a aplicar lo que este documento dice de la columna de nombres.
+  - *Avisos: una sola forma (2026-12-29):* todo lo que la app dice sobre el canvas es un
+    `<Notice kind=…>` (`apps/web/src/ui/notice.tsx`): misma superficie, mismo lugar (abajo al
+    centro del escenario) y **uno a la vez**. Si hay varios, se ve el más importante y los
+    demás esperan: `error` > `peek` > `result` (`useAnnounce()`, con "Deshacer") > `mode`
+    (herramienta activa) > `trial` (copia temporal) > `review` (Rec) > `welcome` > `hint`. Un resultado que tapa el modo
+    de una herramienta ofrece "Salir de Borrar" (y el que tapa la copia temporal, "Descartar copia"); elegir herramienta retira el último
+    resultado. Cerrar "Ver todo" da por vistas las dos pistas. No crear otro toast / banner /
+    píldora: agregar un `kind`. Lo que es de un control (error de un campo, vista previa de un
+    diálogo) se queda junto a ese control.
   - *Auditoría de simetría y desbordes (2026-11-22):* reglas tipográficas globales al inicio
     de `globals.css`: texto corrido con `text-wrap-style: pretty` y títulos / etiquetas /
-    estados vacíos / banners con `balance` (solo la propiedad larga: un `nowrap` sigue
+    estados vacíos con `balance` (solo la propiedad larga: un `nowrap` sigue
     ganando). Encabezado:
     - La lectura del día tiene ancho fijo: el día del rótulo reserva el de "· 31 MAR" y las
       cifras 8ch. Mover el puntero ya no empuja Liquidez, "Más cifras" ni las herramientas.
@@ -181,8 +197,6 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
       cortado.
     - "En tu plan" muestra cifra (lo que mueve en el horizonte, `planTotal`), así que
       cambiar de sección no mueve nada.
-    - Arreglos del valle: el título va junto a "Aplicar" y el detalle a todo lo ancho; el
-      interés va en pesos enteros.
     - Banners angostos (consulta de contenedor): el texto va arriba junto a la × y los
       botones en una fila a la derecha.
     - La tarjeta de pago pone la fecha bajo el nombre, a todo lo ancho; el nombre largo pasa
@@ -196,10 +210,10 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
   - *Monto con la mano:* el borde superior de un clip es un "nivel" genérico del canvas
     (`PlaylistInteractionOptions.onClipLevelDrag`); el bridge lo mapea al monto (`levelDrag`).
     Un arrastre = una entrada de undo; la píldora muestra el efecto.
-  - *Valles que se explican y se arreglan:* `explainValley` / `suggestValleyFixes`
-    (`valley.ts`); la tarjeta `ValleyCard` aparece al pasar sobre un valle de la franja
-    (`onOverviewHover`) o con el playhead dentro de uno, ilumina los pagos que lo cavan
-    (`getClipHighlight`) y aplica arreglos de un clic.
+  - *Valles:* la app ya no recomienda arreglos (2026-12-29: se quitó `ValleyCard`, su API del
+    bridge y el resaltado de los pagos que cavan el valle). El valle se ve en el carril de caja y
+    en las alertas del header, que llevan a ese día. `explainValley` / `suggestValleyFixes`
+    (`valley.ts` en `@slicex/core`) siguen en el motor, sin uso en la app.
   - *Futuros (ramas):* `Futures` (`apps/web/src/finance/futures.ts`) guarda cada versión como
     documento + sesión del playlist (`core.saveSession/loadSession`: cada futuro con su undo).
     "Bifurcar aquí", comparar (fantasma bajo la curva), cambiar con transición animada,
@@ -210,6 +224,11 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
   - *Escribir sobre el timeline:* "/" abre `CommandBar` (`command.ts`: "renta 8000 el 1"),
     vista previa en vivo en la franja, Enter crea; vacío ofrece el año mexicano
     (`suggestMexicanYear`: aguinaldo, Buen Fin, predial…) aceptable con Tab.
+  - *Buscar en el timeline (2026-12-29):* **Ctrl+F** (desde cualquier parte, salvo con un
+    formulario abierto) abre `ObjectFinder` en el lugar de la barra "/": busca objetos por nombre
+    (sin acentos) o monto (`object-search.ts`: pago, deuda o total; "50" encuentra $500 y $5,000;
+    acepta "5k" y "12 mil"), ↑/↓ y Enter lleva el timeline al objeto y lo selecciona. **F** sola
+    sigue siendo el panel de movimientos.
   - *Rec y persistencia:* el plan (todos los futuros + bitácora) se guarda en `localStorage`
     (`persistence.ts`). Al volver otro día, `rollForward` lo pone al día suponiendo que todo pasó
     como se planeó; `RecDialog` corrige ("no pasó", "otro monto", saldo real). Pegar un estado de
@@ -228,20 +247,25 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     abrir la app con `?reset=memoria` (`finance/test-plans.ts` → `createRememberedPlanDocument`:
     saldo fijado hace 22 días, 45 días de memoria); `?reset` solo sigue abriendo el año de
     ejemplo. Ambos reemplazan el plan guardado.
-  - *Tu año en 60 segundos:* primera visita = ejemplo + banner; el onboarding arma el año del
+  - *Tu año en 60 segundos:* primera visita = ejemplo + aviso; el onboarding arma el año del
     usuario con tres preguntas. La persistencia en servidor (`@slicex/db`) sigue dormida.
-  - *Lo que pasó (registro de movimientos reales, 2026-11-18):* **plan ≠ realidad**. El plan
-    (items) es lo que va a pasar; un `Movement` (`@slicex/core/finance/movements.ts`) es lo que
-    ya pasó: gasto o ingreso con monto, fecha, hora, concepto, categoría, notas y tarjeta
-    opcional. Cada movimiento es independiente (nunca se empareja con un item del plan aunque se
-    llame igual) y su efecto se asienta en el "hoy" del plan: `initialCash`, o el `balance` de
-    la tarjeta si se pagó con ella. **Un solo registro para todos los futuros**
-    (`Futures.commitMovement`, guardado en `slicex.plan.v1` → `movements`).
-    **La realidad no es un paso del deshacer del plan:** `bridge.applyReality` no toca el
-    playlist; cada snapshot del historial lleva un sello con la realidad acumulada cuando se tomó
-    y, al restaurarlo (undo/redo, cambiar de futuro), se le suma la realidad registrada después.
-    Ctrl+Z de un cambio del plan nunca "des-gasta" dinero; deshacer un movimiento es asentar el
-    efecto contrario ("Deshacer" del aviso, o "Borrar"). UI: "Registrar" (tecla **G**,
+  - *Lo que pasó (registro de movimientos reales, 2026-11-18; unificado con el plan 2026-12-29):*
+    lo que se registra **es un objeto del timeline**: un item único con `recordedOn` (el "hoy" en
+    que se anotó) más `time`, `category` y `notes`, con su clip, que se mueve, edita, silencia,
+    borra y deshace como cualquier otro. Mientras su fecha no pase de `recordedOn` **ya pasó**
+    (`isHappened`, `@slicex/core/finance/items.ts`): su dinero ya está en `initialCash` (o en el
+    `balance` de su tarjeta) y la proyección no lo vuelve a contar. Una sola regla mantiene las
+    cifras: `rebookHappened` (`movements.ts`), que el bridge aplica en cada `recompute`. Llevarlo a
+    una fecha futura lo vuelve planeado (regresa el dinero a hoy y se proyecta ese día).
+    **Es el mismo en todos los futuros** (`carryRegistered`: lo que cambia en el activo se copia a
+    los estacionados; el que cambia pierde su historial de deshacer, para que un Ctrl+Z ahí no
+    "des-gaste" dinero). En el futuro activo, Ctrl+Z sí deshace un registro.
+    Al día siguiente (`bootstrapPlan`) pasa a la bitácora `slicex.plan.v1` → `movements`, sin
+    pasar por Rec, y sale de las filas (los días pasados no se dibujan en ellas). Con fecha
+    anterior a hoy se dibuja al inicio, con su fecha en la tarjeta. Todo entra por
+    `Futures.commitMovement`; la bitácora guarda los días pasados y los reembolsos a tarjeta (no
+    hay item que los diga), que se asientan con `bridge.applyReality`, fuera del deshacer.
+    UI: "Registrar" (tecla **G**,
     `MovementCaptureDialog`: monto → rápidos Mandado/Gasolina/Gustito… ordenados por uso →
     Enter; con fecha futura se vuelve un item único del plan) y el **panel de movimientos**
     (`MovementsPanel`, 2026-11-18): columna a la derecha del timeline (~¼ de pantalla,
@@ -275,7 +299,7 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
   (`packages/canvas/src/playlist-renderer-pixi/palette.ts`, `LIGHT_PALETTE`/`DARK_PALETTE`);
   se cambian juntos. Fuente Inter (woff2 locales en `apps/web/src/assets/fonts/inter/`, OFL);
   el shell espera a la fuente antes de crear el renderer (Pixi rasteriza cada `Text` una vez).
-  **Regla de un renglón** (2026-11-20, `metrics.rulerSingleRow`, 34 px en vez de 52): el mes
+  **Regla de un renglón** (2026-11-20, `metrics.rulerSingleRow`; 25 px desde 2026-12-29, antes 34 y 52): el mes
   con su año ("dic 2026") va en el mismo renglón que los días, como etiqueta suave (negrita
   sobre un relleno tenue, para que un día anterior nunca se lea como su fecha), pegada al
   borde izquierdo mientras su mes está a la vista y después de la píldora "Hoy"; los días que
@@ -302,9 +326,13 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     clic. Letra: etiquetas 11 px, valores 14 px (15 px desde 1800).
   - **Densidad del canvas según el alto de la ventana** (`apps/web/src/finance/shell-metrics.ts`,
     se decide una vez al montar porque las métricas del core son fijas): ≥860 px "cómoda"
-    (carril de caja 80 px, filas 84 px: tarjeta de 70 px, nombre y monto arriba, la fila del
-    candado + fechas anclada abajo, ~13 px de aire entre ellas); 720–859 "compacta" (72 / 60); <720 "ajustada"
-    (64 / 60) — el carril solo lleva el título "Caja"; la lectura del día vive en el header. 60 px es el mínimo que conserva nombre + subtítulo + medidor del header de
+    (filas de 84 px: tarjeta de 70 px, nombre y monto arriba, la fila del
+    candado + fechas anclada abajo, ~13 px de aire entre ellas); 720–859 "compacta" y <720
+    "ajustada" (filas de 60 px). **El carril de caja es una franja de 40 px** (36 con ventana
+    ≤500 px; 2026-12-29, antes 80/72/64/48): lo justo para sus botones de 32 px; la lectura
+    del día vive en el header. Los rótulos se colocan por utilidad (puntos, escala, píldoras de
+    mínimos, nombre de la reserva) y cada uno esquiva a los anteriores; la píldora que no cabe
+    encima ni debajo de su punto va al lado. 60 px es el mínimo que conserva nombre + subtítulo + medidor del header de
     track. "Análisis" vive en la fila del título "Caja" para que la celda del carril quepa en
     88 px. Las capas DOM se alinean con `--pl-ruler-h` / `--pl-lane-h` / `--pl-header-w`.
   - **Ajustes del gráfico de balance** (2026-11-20, `ChartSettings.tsx` +
@@ -331,7 +359,7 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     se quitó entera, con los dos componentes y sus estilos. El escenario vuelve a ir pegado al
     header. Asomarte al otro futuro es **mantener Q**; en qué versión estás lo dice el botón de
     Futuros (su nombre), y volver al plan principal se hace desde su menú ("Plan principal").
-  - **Paneles laterales: un solo aspecto, el de "Comparar y pagar deudas"** (2026-11-19). Todo
+  - **Paneles laterales: un solo aspecto, el de "Simular"** (2026-11-19). Todo
     panel al costado del timeline (ese rail, el de movimientos, el inspector) es una columna
     acoplada al stage, sin hueco, sin tarjeta propia y sin sombra, en `--raised`, con una línea
     `--line` entre ella y el stage, y una barra de título de 52 px: título de 15 px/600 en color
@@ -341,28 +369,47 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     el header y no hay muescas en las uniones. (Chromium headless, sin GPU, puede capturar el
     canvas con huecos transparentes bajo el inspector abierto en esta disposición; un navegador
     real lo dibuja completo — verificado con ventana, 2026-11-19.)
+  - **Dentro del rail "Simular": un solo margen de 18 px** (2026-12-29). Título,
+    secciones, tablas y botones empiezan y terminan en la misma línea; la flecha de cada sección va
+    a la derecha, bajo la X. Bloques separados 12 px. Botones a todo el ancho, 36 px, `--radius-s`;
+    "Crear copia temporal" es suave (`--surface-3`) y va bajo las cifras; el relleno `--ink` queda
+    para "Simular abono de $X a …" y para "Quedarme con los cambios".
+  - **"Simular" (2026-12-29; antes "Comparar y pagar deudas" / "Pagar deudas"): nada de lo que se
+    hace ahí toca el plan real hasta "Quedarme con los cambios".** Dos secciones: **"Copia temporal"** (antes "Probar cambios") y
+    **"Simular pagar deudas (avalancha)"**, cuyo abono se hace en la copia temporal (la crea si no
+    hay una). Mientras hay copia activa, todo el timeline lleva un marco naranja (`--trial`,
+    `.fin-trial-frame`) y abajo el aviso "Probando con copia temporal. Puedes descartar los
+    cambios cuando quieras.", con "Quedarme con los cambios" y "Descartar" (`TrialNotice.tsx`; la
+    lógica, compartida con el rail, en `apps/web/src/finance/trial.ts`).
   - **Controles secundarios = rellenos suaves** (`--surface-2`) sin contorno; una sola acción
     primaria rellena (`--ink`) por superficie. Radios `--radius-s/m/l` = 8/12/18 px.
-  - **Header: un solo tamaño** (bloque final de `globals.css`): todo control del header mide
-    40 px de alto con esquina de 12 px (los botones de solo ícono, cuadros de 40); las dos
-    "cifras" (la lectura del día y Liquidez hoy) comparten tipo: etiqueta chica en mayúsculas
-    y valor de 17 px en negrita.
+  - **Header: un solo tamaño, una sola línea** (2026-12-29, bloque final de `globals.css`):
+    todo control mide 30 px de alto con esquina de 9 px (`--header-control-h` / `-r`; los de
+    solo ícono, cuadros de 30 con ícono de 18) y el header 40 px. Las "cifras" (la lectura del
+    día y Liquidez hoy) se leen a lo ancho, nunca apiladas: etiqueta gris de 12 px y, en la
+    misma línea base, el valor de 15 px en negrita. Con el dedo (`pointer: coarse`) y hasta
+    720 px los controles siguen en 40 px. Al angostarse ceden en este orden: el gasto del mes,
+    día de la semana y año, "SliceX" y la palabra "alertas", el texto de "Simular", el de
+    "Registrar gasto" y la deuda; cada paso ocurre antes de que Liquidez hoy deje de caber en
+    el caso más lleno (alertas + panel cerrado + otro futuro).
+    La lectura del día nunca cambia de ancho al mover el día o el cursor: día de la semana, día
+    y año tienen ancho fijo, y cada cifra reserva la más larga de todo el plan (`figureRoom`).
   - **Header v3 (2026-11-18): tres grupos, no once controles.** (1) *Estado del plan*: el
     chip de alertas (solo con alertas; las palabras del veredicto "Te alcanza … · Lo más bajo …"
     ya no se muestran — los valles están en el carril de caja, una rama en la franja de abajo,
     una simulación en el chip de exclusiones), la **lectura del día**
-    (`PlayheadReadout` `.fin-readout--header`: CAJA y DEUDA en grande con la leyenda de las
-    líneas del carril; la fecha como mini calendario desde 1670 px; a menos de 1110 px solo la
-    caja), **una sola cifra en la barra**
+    (`PlayheadReadout` `.fin-readout--header`: Caja y Deuda con la leyenda de las
+    líneas del carril; la fecha completa desde 1830 px, solo el día debajo; a menos de 1340 px
+    solo la caja), **una sola cifra en la barra**
     (Liquidez hoy, editable) y "Más cifras" justo después con todo lo demás —reserva mínima
     incluida, a cualquier ancho (`BAR_METRICS` en `FinancialSummaryBar.tsx`); el chip de alertas
     solo se ve cuando hay alertas (el mismo botón, UX-26). (2) *Herramientas*, centradas: solo
     íconos al estilo Figma (nombre y tecla en el tooltip y en el nombre accesible) y el imán como
     un ícono más (su modo en el tooltip y en la lista). (3) *Acciones*: "Registrar gasto" (solo
-    con el panel de movimientos oculto), **"Pagar deudas"** (`FinancialSidePanel`
-    `placement="header"`; su rail "Comparar y pagar deudas" se abre al costado del stage), el
+    con el panel de movimientos oculto), **"Simular"** (`FinancialSidePanel`
+    `placement="header"`; su rail se abre al costado del stage), el
     botón del panel, el
-    futuro (solo ícono, cuadro de 40 px, mientras el plan principal es el único futuro; con más
+    futuro (solo ícono, en su cuadro, mientras el plan principal es el único futuro; con más
     futuros se ensancha: ícono, nombre del futuro activo recortado con "…" y cuántos hay en una
     píldora — bajo 1430 px el nombre cede y quedan ícono y número, nunca apretados en el cuadro)
     y "+ Nuevo". Reglas al final de `globals.css`
@@ -411,7 +458,7 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     shell limpian también `sessionStorage`.
   - **Controles donde y cuando actúan:** los íconos de cada track (ojo / enfoque / candado /
     asa) solo en la fila con hover o selección, o cuando su estado está activo; sin contadores
-    permanentes (solo un chip con selección múltiple); un banner a la vez. La lectura del día
+    permanentes (solo un chip con selección múltiple); un aviso a la vez (ver "Avisos"). La lectura del día
     (fecha · caja · deuda del día marcado, o del día bajo el cursor) vive en el **header**,
     justo después del chip de alertas (ver Header v3); la celda del carril de caja solo lleva su
     título. Ya no hay navegador de tiempo en el canvas (`NavControls` sin montar: "‹ Hoy ›",
@@ -429,8 +476,12 @@ SliceX es un monorepo con `pnpm` + workspaces + `turbo` para una app web (SPA Vi
     de handlers "clic fuera" escritos a mano por componente.
   - **La rueda mueve todo lo que se desplaza:** las tiras laterales con scrollbar oculto (cifras
     del encabezado, barra de herramientas) usan `apps/web/src/ui/wheel-scroll-x.ts` (rueda
-    vertical → lateral). **El clic derecho es el silenciador** (2026-11-18, `rightButton:
-    "mute"`): sin menú sobre el timeline; sostenido, el cursor es el de Excluir y cada objeto
+    vertical → lateral). **Clic derecho** (2026-12-29, `rightButton: "delete"`;
+    antes era solo silenciador): un clic sobre un objeto lo **borra** al soltar (soltar fuera de
+    él lo cancela), con cualquier herramienta salvo Zoom (que aleja); en un hueco no hace nada.
+    **Doble clic derecho manteniendo el segundo**, en cualquier parte del timeline, es el
+    silenciador: si el primer clic borró un objeto, el segundo lo regresa antes de empezar. Sin
+    menú sobre el timeline; sostenido, el cursor es el de Excluir, un aviso lo dice y cada objeto
     cambia (cuenta ⇄ excluido) cada vez que el puntero ENTRA en él — pasar de nuevo sin soltar
     lo regresa; un paso de deshacer y un aviso ("Excluidos de tus cifras…", "Vuelve a contar…").
     El encabezado de una línea conserva su menú; el del objeto sigue en Shift+F10 / tecla Menú.
